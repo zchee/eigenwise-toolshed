@@ -12,7 +12,8 @@ const { gatewayTestEnvironment, startGateway } = require('./support.js');
 // rows come from the proxy's dev branch, which lists them after Grok; OpenCode Go registers the
 // -contributor variant of a Muse id as its own model. The vertex rows come from the dev branch
 // too: a Gemini model under its bare id and again as vertex/<id>, partner models as
-// vertex/<publisher>/<id>, and a deployed endpoint from the proxy's own config.json.
+// vertex/<publisher>/<id>, and a deployed endpoint from the proxy's own config.json. A Gemini 4
+// model also has a -fast name, bare and under vertex/, which asks Vertex AI for Priority PayGo.
 const PROXY_LISTING = [
   ['claude-opus-5-5', 'codex'],
   ['haiku', 'codex'],
@@ -32,10 +33,12 @@ const PROXY_LISTING = [
   ['muse-spark-1.3-contributor', 'opencode'],
   ['opencode-go/kimi-k2.6', 'opencode'],
   ['gemini-4-argon', 'vertex'],
+  ['gemini-4-carbon-fast', 'vertex'],
   ['vertex/anthropic/claude-opus-5-5', 'vertex'],
   ['vertex/anthropic/claude-fable-5-2', 'vertex'],
   ['vertex/endpoint/my-llm', 'vertex'],
   ['vertex/gemini-4-argon', 'vertex'],
+  ['vertex/gemini-4-carbon-fast', 'vertex'],
   ['vertex/mistralai/codestral-2', 'vertex'],
 ].map(([id, provider]) => ({ type: 'model', object: 'model', id, display_name: `${id} (${provider})` }));
 
@@ -160,6 +163,8 @@ test('the shim advertises every proxy provider row and none of its Claude aliase
     { id: 'claude-muse-spark-1.3-contributor', display_name: 'muse-spark-1.3-contributor (OpenCode)', type: 'model', max_input_tokens: 200000 },
     { id: 'claude-opencode-go/kimi-k2.6', display_name: 'opencode-go/kimi-k2.6 (OpenCode)', type: 'model', max_input_tokens: 200000 },
     { id: 'claude-gemini-4-argon[1m]', display_name: 'gemini-4-argon (Vertex AI)', type: 'model', max_input_tokens: 1000000 },
+    // The Priority PayGo name is a row of its own, with its model's window.
+    { id: 'claude-gemini-4-carbon-fast[1m]', display_name: 'gemini-4-carbon-fast (Vertex AI)', type: 'model', max_input_tokens: 1000000 },
     // A Claude model on Vertex AI is a proxy row: the Anthropic-style alias filter reads the
     // proxy's id, which starts with vertex/, not claude-.
     { id: 'claude-vertex/anthropic/claude-opus-5-5[1m]', display_name: 'vertex/anthropic/claude-opus-5-5 (Vertex AI)', type: 'model', max_input_tokens: 1000000 },
@@ -270,6 +275,8 @@ test('non-Codex rows reach the proxy under their backend id with credentials and
     'OpenCode row named after a Muse model': { model: 'claude-muse-spark-1.3-contributor', backend: 'muse-spark-1.3-contributor' },
     'Vertex Gemini row under its bare id': { model: 'claude-gemini-4-argon[1m]', backend: 'gemini-4-argon' },
     'Vertex Gemini spelling that is listed but not advertised': { model: 'claude-vertex/gemini-4-argon[1m]', backend: 'vertex/gemini-4-argon' },
+    'Vertex Gemini 4 Priority PayGo name keeps -fast, which asks for the tier': { model: 'claude-gemini-4-carbon-fast[1m]', backend: 'gemini-4-carbon-fast' },
+    'the same under its vertex/ spelling': { model: 'claude-vertex/gemini-4-carbon-fast[1m]', backend: 'vertex/gemini-4-carbon-fast' },
     'Claude on Vertex goes to the proxy, not to Anthropic, and is filtered like every proxy row': { model: 'claude-vertex/anthropic/claude-opus-5-5[1m]', backend: 'vertex/anthropic/claude-opus-5-5' },
     'Fable on Vertex under its advertised id': { model: 'claude-vertex/anthropic/fable-5-2[1m]', backend: 'vertex/anthropic/claude-fable-5-2' },
     'Fable on Vertex under the id the proxy lists, as an older settings file names it': { model: 'claude-vertex/anthropic/claude-fable-5-2[1m]', backend: 'vertex/anthropic/claude-fable-5-2' },
@@ -685,6 +692,31 @@ test('Vertex AI rows reach the proxy and compact 40000 below their documented wi
       assert.equal(proxy.received.length, 1, `${name}: the refused turn is not forwarded`);
     });
   }
+});
+
+test('a Gemini 4 Priority PayGo name and its model share one sentry state', async (t) => {
+  const trigger = 1048576 - 40000;
+  const proxy = await listingProxy(t, (body, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: {}, usage: { input_tokens: trigger + 1, output_tokens: 1 } })}\n\n`
+      + 'event: message_stop\ndata: {"type":"message_stop"}\n\n');
+  });
+  const anthropic = await anthropicUpstream(t);
+  const { port } = await spawnShim(t, proxy.port, anthropic.url);
+  const session = { 'x-claude-code-session-id': 'vertex-priority-tier' };
+
+  // The conversation runs one turn on the -fast name, then the user switches /model to the plain
+  // name. Both are the same model with the same window, so the usage of that turn still counts.
+  const fast = await request(port, 'POST', '/v1/messages', messageBody('claude-gemini-4-carbon-fast[1m]'), session);
+  assert.equal(fast.status, 200, fast.body);
+  assert.equal(proxy.received.length, 1);
+  assert.equal(proxy.received[0].body.model, 'gemini-4-carbon-fast', 'the proxy gets the -fast name, which asks for Priority PayGo');
+
+  const plain = await request(port, 'POST', '/v1/messages', messageBody('claude-gemini-4-carbon[1m]'), session);
+  assert.equal(plain.status, 413, `the turn after usage passed ${trigger} on either name gets the compaction signal: ${plain.body}`);
+  assert.ok(JSON.parse(plain.body).error.message.startsWith(`Prompt is too long for the Vertex AI context window; compact and retry. (${trigger + 1} tokens > ${trigger} tokens)`), plain.body);
+  assert.equal(proxy.received.length, 1, 'the refused turn is not forwarded');
+  assert.equal(anthropic.received.length, 0);
 });
 
 test('a Vertex AI row with no policy row has no sentry and forwards every turn', async (t) => {

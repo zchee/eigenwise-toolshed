@@ -391,16 +391,29 @@ function policyIdForAdvertisedPart(part) {
 
 // claude-code-proxy lists a Codex model's service tiers as suffixed ids (`-fast` for priority,
 // `-ultrafast` where the model offers it). A tier changes latency and price, not the model, so a
-// suffixed id shares its base model's window policy.
+// suffixed id shares its base model's window policy and sentry state.
 const CODEX_SERVICE_TIER_SUFFIX = /-(?:ultra)?fast$/;
 
-// Only a Codex id carries a tier: another provider's id ending the same way is a model of its own
-// (an LM Studio model key is whatever its publisher chose), and must not share sentry state with
-// the id that lacks the ending.
+// The proxy's vertex provider gives only these Gemini models a `-fast` name, bare and under
+// vertex/, which asks Vertex AI for Priority PayGo on the same model. On any other Gemini id the
+// proxy treats `-fast` as part of the id, so this is a fixed set rather than a suffix rule.
+const VERTEX_PRIORITY_TIER_SUFFIX = '-fast';
+const VERTEX_PRIORITY_TIER_BASE_IDS = new Set(vertexGeminiSpellings([
+  'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
+]));
+
+// Only a Codex id or one of the Vertex names above carries a tier: another provider's id ending
+// the same way is a model of its own (an LM Studio model key is whatever its publisher chose), and
+// must not share a policy or sentry state with the id that lacks the ending.
+function serviceTierBaseId(backendId) {
+  if (backendId.startsWith('gpt-')) return backendId.replace(CODEX_SERVICE_TIER_SUFFIX, '');
+  if (!backendId.endsWith(VERTEX_PRIORITY_TIER_SUFFIX)) return backendId;
+  const baseId = backendId.slice(0, -VERTEX_PRIORITY_TIER_SUFFIX.length);
+  return VERTEX_PRIORITY_TIER_BASE_IDS.has(baseId) ? baseId : backendId;
+}
+
 function codexContextWindowModelId(id) {
-  const backendId = gatewayBackendModelId(id);
-  const baseId = backendId.startsWith('gpt-') ? backendId.replace(CODEX_SERVICE_TIER_SUFFIX, '') : backendId;
-  return baseId || 'default';
+  return serviceTierBaseId(gatewayBackendModelId(id)) || 'default';
 }
 
 // A row served by a model server on the user's own machine (the local llama-server row, an LM
@@ -477,7 +490,7 @@ function policyTransport(policy) {
 
 function resolveGatewayModelPolicy(id) {
   const backendId = gatewayBackendModelId(id);
-  const policyId = backendId.startsWith('gpt-') ? backendId.replace(CODEX_SERVICE_TIER_SUFFIX, '') : backendId;
+  const policyId = serviceTierBaseId(backendId);
   const provider = proxyModelProvider(backendId);
   const policy = (policyId !== 'default' && Object.hasOwn(MODEL_WINDOW_POLICY, policyId) ? MODEL_WINDOW_POLICY[policyId] : null)
     || (backendId.startsWith('gpt-') ? MODEL_WINDOW_POLICY.default : null)

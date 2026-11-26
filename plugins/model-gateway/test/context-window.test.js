@@ -259,6 +259,16 @@ test('window policy marks measured rows and advertises unmeasured Codex defaults
   assert.equal(solUltrafast.backendWindow, MODEL_WINDOW_POLICY['gpt-6.1-sol'].backendWindow);
   assert.equal(solUltrafast.pickerAlias, 'claude-gpt-6.1-sol-ultrafast[1m]');
   assert.equal(solUltrafast.transport, 'proxy');
+  // claude-code-proxy dev d2dd10b lists GPT-6.2 Astra and Sol with -fast and -ultrafast tiers. No
+  // window has been measured for them, so every tier id is the explicitly unmeasured default row.
+  for (const id of ['gpt-6.2-astra', 'gpt-6.2-sol'].flatMap((model) => [model, `${model}-fast`, `${model}-ultrafast`])) {
+    const policy = resolveGatewayModelPolicy(`claude-${id}[1m]`);
+    assert.equal(policy.measurement, MODEL_WINDOW_POLICY.default.measurement, id);
+    assert.equal(policy.backendWindow, MODEL_WINDOW_POLICY.default.backendWindow, id);
+    assert.equal(policy.backendId, id, `${id}: the proxy needs the suffix to pick the tier`);
+    assert.equal(policy.pickerAlias, `claude-${id}[1m]`, id);
+    assert.equal(policy.transport, 'proxy', id);
+  }
   const museIds = ['muse-spark-1.3', 'muse-spark-1.2', 'muse-wonder-1.0', 'muse-wonder-full-1.0', 'muse-ember-1.0'];
   const museRow = MODEL_WINDOW_POLICY['muse-spark-1.3'];
   assert.equal(museRow.backendWindow, 1007997);
@@ -283,7 +293,7 @@ test('window policy marks measured rows and advertises unmeasured Codex defaults
 
 test('Vertex AI policy rows carry each documented window above 200k and leave the rest unmeasured', (t) => {
   const { effectiveSentryPolicy, gatewayModel } = require(WORKER);
-  const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayAdvertisedWindow, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
+  const { MODEL_WINDOW_POLICY, codexContextWindowModelId, contextWindowCap, gatewayAdvertisedWindow, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
   const proxyModels = require('../lib/proxy-models.js');
 
   // Windows as the sources state them: models.dev's google-vertex catalog, and for OpenAI and Muse
@@ -317,6 +327,38 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
     assert.equal(gatewayClientModelId(backendId), `claude-${pickerId}[1m]`, `${name}: a window above 200k takes the [1m] alias`);
     assert.equal(gatewayModel(backendId, 'vertex').max_input_tokens, advertised, `${name}: never advertised above the [1m] client window`);
     assert.equal(effectiveSentryPolicy(policy).compactTrigger, backendWindow - 40000, `${name}: the sentry keeps one turn of headroom`);
+  }
+
+  // From dev fa28f45 the proxy also lists a -fast name for the four Gemini 4 models, bare and under
+  // vertex/, which asks Vertex AI for Priority PayGo on the same model. Such a name has no row of
+  // its own: it shares its model's row and sentry state, and keeps its own picker id, which is the
+  // id the proxy gets.
+  for (const baseId of ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon'].flatMap((id) => [id, `vertex/${id}`])) {
+    const fastId = `${baseId}-fast`;
+    const base = MODEL_WINDOW_POLICY[baseId];
+    const policy = resolveGatewayModelPolicy(`claude-${fastId}[1m]`);
+    assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, fastId), false, `${fastId}: no row of its own`);
+    assert.equal(policy.backend, 'vertex', fastId);
+    assert.equal(policy.transport, 'proxy', fastId);
+    assert.equal(policy.backendId, fastId, `${fastId}: the proxy needs the suffix to ask for the priority tier`);
+    assert.equal(policy.backendWindow, 1048576, fastId);
+    assert.equal(policy.measurement, base.measurement, `${fastId}: the window is its model's`);
+    assert.equal(policy.pickerAlias, `claude-${fastId}[1m]`, fastId);
+    assert.equal(gatewayClientModelId(fastId), `claude-${fastId}[1m]`, fastId);
+    assert.equal(gatewayModel(fastId, 'vertex').max_input_tokens, 1000000, fastId);
+    assert.equal(effectiveSentryPolicy(policy).compactTrigger, 1048576 - 40000, fastId);
+    assert.equal(codexContextWindowModelId(`claude-${fastId}[1m]`), baseId, `${fastId}: one conversation can move between the two names`);
+  }
+  // On every other Gemini id the proxy treats -fast as part of the id, so it names another model.
+  for (const id of ['gemini-3.5-flash-fast', 'vertex/gemini-3.5-flash-fast', 'gemini-4-argon-ultrafast']) {
+    assert.equal(codexContextWindowModelId(id), id, `${id}: not a tier of a listed model`);
+    assert.equal(resolveGatewayModelPolicy(`claude-${id}`).transport, 'anthropic', `${id}: no row, and not a proxy route until the proxy lists it`);
+  }
+  // The proxy also accepts vertex/google/<id>-fast as a Priority PayGo name, but it lists neither
+  // that spelling nor vertex/google/<id>, and the gateway holds no row for either, so it stays
+  // outside the gateway's routes like the base spelling does.
+  for (const id of ['vertex/google/gemini-4-argon', 'vertex/google/gemini-4-argon-fast']) {
+    assert.equal(resolveGatewayModelPolicy(`claude-${id}`).transport, 'anthropic', `${id}: never listed, so not a proxy route`);
   }
 
   // Every name claude-code-proxy's vertex provider lists at dev ef6b0bc with no deployed endpoint

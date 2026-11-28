@@ -1421,10 +1421,12 @@ function runWorker() {
   }
 
   // claude-code-proxy releases before MIN_PROXY_VERSION signal overflow with their own non-413 shape,
-  // and its local and lmstudio providers pass the model server's own refusal through unchanged.
+  // and its local and lmstudio providers pass the model server's own refusal through unchanged, as
+  // its vertex and google-ai-plan providers pass Gemini's ("The input token count (N) exceeds the
+  // maximum number of tokens allowed (M)").
   function answerLegacyContextOverflow(upstreamBody, requestBody, sessionId, model, clientRes, routeTelemetry, upstreamStatus) {
     const llama = llamaContextOverflow(upstreamBody);
-    if (!llama && !/context window|context length|input exceeds|prompt token count|too many tokens/i.test(upstreamBody.toString())) return false;
+    if (!llama && !/context window|context length|input exceeds|prompt token count|too many tokens|input token count \(\d+\) exceeds the maximum number of tokens/i.test(upstreamBody.toString())) return false;
     return answerContextOverflow(llama, requestBody, sessionId, model, clientRes, routeTelemetry, upstreamStatus);
   }
 

@@ -1671,6 +1671,14 @@ function getGrokReadiness({ readAuth = grokBackend.readGrokAuth } = {}) {
 // file that waits on a metadata server that exists only on Google Cloud. With no project it exits
 // 2 whatever the token attempt returned, so that answer is given here without starting a process.
 // The sources and the blank rule mirror claude-code-proxy's config::resolve_vertex_config.
+//
+// The Google AI Ultra plan's status reads only the stored sign-in and does not contact Google. It
+// exits 2, as every provider's status does on an error other than "Not authenticated", when the
+// stored sign-in cannot be used (issued to another OAuth client than the one in use, an older
+// DPoP-bound sign-in, or an unreadable credential store) or a googleAiPlan setting is invalid. Each
+// is fixed by a new login or a setting, not by waiting, so that exit is its own config-invalid state.
+const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'google-ai-plan']);
+
 function vertexProjectIsSet(env, configDirectory) {
   const isSet = (value) => typeof value === 'string' && value.trim() !== '';
   return isSet(env.CCP_VERTEX_PROJECT) || isSet(env.GOOGLE_CLOUD_PROJECT)
@@ -1689,7 +1697,7 @@ function proxyProviderAuthState(provider, { run = spawnSync, env = process.env, 
   const result = run(PROXY_BIN, [provider, 'auth', 'status'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   if (result.status === 0) return 'ready';
   if (result.status === 1) return 'auth-missing';
-  return provider === 'vertex' && result.status === 2 ? 'config-invalid' : 'auth-unknown';
+  return PROVIDERS_WITH_CONFIG_EXIT.has(provider) && result.status === 2 ? 'config-invalid' : 'auth-unknown';
 }
 
 // The local provider has no sign-in and the proxy no `local` CLI group: its readiness is whether the
@@ -1790,6 +1798,12 @@ const PROXY_PROVIDER_CREDENTIAL_FIXES = {
   vertex: () => `claude-code-proxy got no Google access token for Vertex AI: Application Default Credentials are missing or expired, or Google could not be reached. Run \`gcloud auth application-default login\`, or set GOOGLE_APPLICATION_CREDENTIALS to a credentials file where the gateway starts; \`"${PROXY_BIN}" vertex auth status\` prints the reason.`,
 };
 
+// What each provider's config-invalid state asks the user to change.
+const PROXY_PROVIDER_CONFIG_FIXES = {
+  vertex: (label) => `claude-code-proxy reports a missing or invalid ${label} setting, most often an unset Google Cloud project: set vertex.project in ${path.join(proxyConfigDirectory(), 'config.json')}, or CCP_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT where the gateway starts. Run \`"${PROXY_BIN}" vertex auth status\` to see which setting.`,
+  'google-ai-plan': (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" google-ai-plan auth status\` to see which: sign in again with \`"${PROXY_BIN}" google-ai-plan auth login\`, or correct CCP_GOOGLE_AI_PLAN_CLIENT_ID, CCP_GOOGLE_AI_PLAN_CLIENT_SECRET, CCP_GOOGLE_AI_PLAN_BASE_URL or CCP_GOOGLE_AI_PLAN_USER_AGENT where the gateway starts, or the googleAiPlan section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+};
+
 const PROXY_PROVIDER_READINESS_REASONS = {
   'binary-missing': () => `claude-code-proxy is missing. Run \`node "${resolveStableCommandPath()}" setup\`.`,
   'proxy-down': () => 'claude-code-proxy is not answering on /v1/models.',
@@ -1798,7 +1812,8 @@ const PROXY_PROVIDER_READINESS_REASONS = {
   'auth-missing': (provider, label) => PROXY_PROVIDER_CREDENTIAL_FIXES[provider]?.()
     ?? `claude-code-proxy has no ${label} sign-in. Run \`"${PROXY_BIN}" ${provider} auth login\`.`,
   'auth-unknown': (provider, label) => `claude-code-proxy could not report ${label} sign-in status.`,
-  'config-invalid': (provider, label) => `claude-code-proxy reports a missing or invalid ${label} setting, most often an unset Google Cloud project: set vertex.project in ${path.join(proxyConfigDirectory(), 'config.json')}, or CCP_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT where the gateway starts. Run \`"${PROXY_BIN}" ${provider} auth status\` to see which setting.`,
+  'config-invalid': (provider, label) => PROXY_PROVIDER_CONFIG_FIXES[provider]?.(label)
+    ?? `claude-code-proxy reports a missing or invalid ${label} setting. Run \`"${PROXY_BIN}" ${provider} auth status\` to see which setting.`,
 };
 
 // What a provider's `ready` state proved about its credentials.
@@ -1806,6 +1821,7 @@ function proxyProviderCredentialCheck(provider) {
   if (provider === 'opencode') return 'API key presence';
   if (provider === LOCAL_PROVIDER) return 'llama-server reachability';
   if (provider === LMSTUDIO_PROVIDER) return 'LM Studio server reachability';
+  if (provider === 'google-ai-plan') return 'a stored sign-in for the OAuth client in use';
   return provider === 'vertex' ? 'Google credentials and Vertex settings' : 'authentication';
 }
 

@@ -106,6 +106,39 @@ function vertexWindowPolicyRows() {
     })]))));
 }
 
+// Gemini on a Google AI Ultra subscription, served only by claude-code-proxy's google-ai-plan
+// provider through Cloud Code PA. Its fixed list carries the google-ai-plan/ prefix because the bare
+// Gemini ids route to Vertex AI. Google's model list gives every listed model 1048576 tokens, but
+// Google's Antigravity documentation gives Gemini 4 Neon up to 512K. The proxy passes Google's
+// refusal of a long prompt on as a plain 400 with Google's text, which becomes a 413 only when that
+// text is worded as the gateway expects, so the synthetic-413 sentry is the dependable compaction
+// trigger. A window set too low only compacts early and one set too high strands the session, so
+// the Neon rows take the smaller figure and read 512K as 512000, the smaller of its two readings.
+const GOOGLE_AI_PLAN_ID_PREFIX = 'google-ai-plan/';
+const GOOGLE_AI_PLAN_WINDOW_EVIDENCE = Object.freeze([
+  ['Google\'s model list as claude-code-proxy dev 4e63bcd 2026-11-29 docs/providers/google-ai-plan.md quotes it', [
+    [1048576, ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-pro-orchestrator-carbon']],
+  ]],
+  ['Google\'s Antigravity documentation ("up to 512K" for Gemini 4 Neon, read as 512000) as claude-code-proxy dev 4e63bcd 2026-11-29 docs/providers/google-ai-plan.md quotes it, below the 1048576 of Google\'s model list', [
+    [512000, ['gemini-4-neon', 'gemini-pro-orchestrator-neon']],
+  ]],
+]);
+
+function googleAiPlanWindowPolicyRows() {
+  return Object.fromEntries(GOOGLE_AI_PLAN_WINDOW_EVIDENCE.flatMap(([source, windows]) => windows.flatMap(([backendWindow, ids]) => ids
+    .map((id) => `${GOOGLE_AI_PLAN_ID_PREFIX}${id}`)
+    .map((backendId) => [backendId, Object.freeze({
+      backend: 'google-ai-plan',
+      transport: 'proxy',
+      backendId,
+      backendWindow,
+      measurement: `${source} (context ${backendWindow}); not a live probe`,
+      pickerAlias: `claude-${backendId}[1m]`,
+      advertisedWindow: Math.min(backendWindow, PICKER_ALIAS_CLIENT_WINDOW),
+      sentry: 'synthetic-413',
+    })]))));
+}
+
 const MODEL_WINDOW_POLICY = Object.freeze({
   default: Object.freeze({
     backend: 'codex',
@@ -227,6 +260,7 @@ const MODEL_WINDOW_POLICY = Object.freeze({
       sentry: 'synthetic-413',
     })])),
   ...vertexWindowPolicyRows(),
+  ...googleAiPlanWindowPolicyRows(),
   anthropic: Object.freeze({
     backend: 'anthropic',
     backendId: 'anthropic',

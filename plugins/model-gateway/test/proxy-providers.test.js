@@ -14,6 +14,8 @@ const { gatewayTestEnvironment, startGateway } = require('./support.js');
 // too: a Gemini model under its bare id and again as vertex/<id>, partner models as
 // vertex/<publisher>/<id>, and a deployed endpoint from the proxy's own config.json. A Gemini 4
 // model also has a -fast name, bare and under vertex/, which asks Vertex AI for Priority PayGo.
+// The google-ai-plan rows are the dev branch's whole fixed list for the Google AI Ultra plan, each
+// under the google-ai-plan/ prefix because the bare Gemini ids belong to Vertex AI.
 const PROXY_LISTING = [
   ['claude-opus-5-5', 'codex'],
   ['haiku', 'codex'],
@@ -40,6 +42,11 @@ const PROXY_LISTING = [
   ['vertex/gemini-4-argon', 'vertex'],
   ['vertex/gemini-4-carbon-fast', 'vertex'],
   ['vertex/mistralai/codestral-2', 'vertex'],
+  ['google-ai-plan/gemini-4-hydrogen', 'google-ai-plan'],
+  ['google-ai-plan/gemini-4-neon', 'google-ai-plan'],
+  ['google-ai-plan/gemini-4-carbon', 'google-ai-plan'],
+  ['google-ai-plan/gemini-pro-orchestrator-carbon', 'google-ai-plan'],
+  ['google-ai-plan/gemini-pro-orchestrator-neon', 'google-ai-plan'],
 ].map(([id, provider]) => ({ type: 'model', object: 'model', id, display_name: `${id} (${provider})` }));
 
 function listen(server) {
@@ -173,6 +180,12 @@ test('the shim advertises every proxy provider row and none of its Claude aliase
     { id: 'claude-vertex/anthropic/fable-5-2[1m]', display_name: 'vertex/anthropic/claude-fable-5-2 (Vertex AI)', type: 'model', max_input_tokens: 1000000 },
     { id: 'claude-vertex/endpoint/my-llm', display_name: 'vertex/endpoint/my-llm (Vertex AI)', type: 'model', max_input_tokens: 200000 },
     { id: 'claude-vertex/mistralai/codestral-2', display_name: 'vertex/mistralai/codestral-2 (Vertex AI)', type: 'model', max_input_tokens: 200000 },
+    { id: 'claude-google-ai-plan/gemini-4-hydrogen[1m]', display_name: 'google-ai-plan/gemini-4-hydrogen (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    // Google's Antigravity documentation gives Gemini 4 Neon up to 512K, below Google's model list.
+    { id: 'claude-google-ai-plan/gemini-4-neon[1m]', display_name: 'google-ai-plan/gemini-4-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
+    { id: 'claude-google-ai-plan/gemini-4-carbon[1m]', display_name: 'google-ai-plan/gemini-4-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-google-ai-plan/gemini-pro-orchestrator-carbon[1m]', display_name: 'google-ai-plan/gemini-pro-orchestrator-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-google-ai-plan/gemini-pro-orchestrator-neon[1m]', display_name: 'google-ai-plan/gemini-pro-orchestrator-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
   ]);
   // The proxy lists vertex/gemini-4-argon beside the bare id; one model gets one picker row.
   assert.equal(listed.some((model) => model.id.startsWith('claude-vertex/gemini-')), false);
@@ -358,6 +371,44 @@ test('a non-Codex context overflow is normalized so Claude Code compacts', async
   assert.match(error.message, /> 200000 tokens/);
 });
 
+test('Gemini\'s own over-length refusal from a proxy provider becomes the 413 that makes Claude Code compact', async (t) => {
+  // Gemini words an over-long prompt this way, and the proxy's vertex and google-ai-plan providers
+  // pass it on as a 400 invalid_request_error with Google's text.
+  const geminiOverflow = 'The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).';
+  const tests = {
+    'Google AI Ultra plan': 'claude-google-ai-plan/gemini-4-carbon[1m]',
+    'Vertex AI': 'claude-gemini-4-argon[1m]',
+  };
+  for (const [name, model] of Object.entries(tests)) {
+    await t.test(name, async (st) => {
+      const proxy = await listingProxy(st, (body, res) => {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: `400 ${geminiOverflow}` } }));
+      });
+      const anthropic = await anthropicUpstream(st);
+      const { port } = await spawnShim(st, proxy.port, anthropic.url);
+
+      const response = await request(port, 'POST', '/v1/messages', messageBody(model));
+
+      assert.equal(response.status, 413, `${name}: ${response.body}`);
+      assert.equal(response.headers['x-model-gateway-upstream-status'], '400', name);
+      const { error } = JSON.parse(response.body);
+      assert.equal(error.type, 'request_too_large', name);
+      assert.match(error.message, /Input exceeds the model context window; compact and retry\./, name);
+    });
+  }
+  // A 400 about something else stays the backend's own answer.
+  const proxy = await listingProxy(t, (body, res) => {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'stop_sequences is not supported by the Google AI Ultra plan' } }));
+  });
+  const anthropic = await anthropicUpstream(t);
+  const { port } = await spawnShim(t, proxy.port, anthropic.url);
+  const response = await request(port, 'POST', '/v1/messages', messageBody('claude-google-ai-plan/gemini-4-carbon[1m]'));
+  assert.equal(response.status, 400, response.body);
+  assert.match(JSON.parse(response.body).error.message, /stop_sequences is not supported/);
+});
+
 test('proxy provider auth state follows the proxy CLI exit code, and OpenCode follows its API key', (t) => {
   const { proxyConfigDirectory, proxyProviderAuthState } = require('../lib/commands.js');
   const configDirectory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'model-gateway-proxy-config-'));
@@ -379,6 +430,11 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     // machine that never set Vertex AI up that process would wait on Google's metadata server.
     'error: Vertex without a project': { provider: 'vertex', env: {}, run: exitWith(0), expected: 'config-invalid', spawns: false },
     'error: Vertex with only blank project variables': { provider: 'vertex', env: { CCP_VERTEX_PROJECT: '', GOOGLE_CLOUD_PROJECT: '  ' }, run: exitWith(0), expected: 'config-invalid', spawns: false },
+    'success: Google AI Ultra plan signed in': { provider: 'google-ai-plan', run: exitWith(0), expected: 'ready' },
+    'error: Google AI Ultra plan signed out': { provider: 'google-ai-plan', run: exitWith(1), expected: 'auth-missing' },
+    // Exit 2 is a stored sign-in the proxy cannot use or an invalid googleAiPlan setting.
+    'error: Google AI Ultra plan sign-in for another client, or an invalid setting': { provider: 'google-ai-plan', run: exitWith(2), expected: 'config-invalid' },
+    'error: Google AI Ultra plan status timed out': { provider: 'google-ai-plan', run: exitWith(null), expected: 'auth-unknown' },
     'success: OpenCode key in the proxy env var': { provider: 'opencode', env: { CCP_OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'success: OpenCode key in the OpenCode env var': { provider: 'opencode', env: { OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'error: OpenCode without a key': { provider: 'opencode', env: {}, expected: 'auth-missing' },
@@ -392,6 +448,7 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     ['kimi', 'auth', 'status'], ['cursor', 'auth', 'status'], ['kimi', 'auth', 'status'],
     ['muse', 'auth', 'status'], ['muse', 'auth', 'status'], ['muse', 'auth', 'status'],
     ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'],
+    ['google-ai-plan', 'auth', 'status'], ['google-ai-plan', 'auth', 'status'], ['google-ai-plan', 'auth', 'status'], ['google-ai-plan', 'auth', 'status'],
   ]);
 
   fs.writeFileSync(path.join(configDirectory, 'config.json'), JSON.stringify({ opencode: { apiKey: 'from-config' }, vertex: { project: 'from-config' } }));
@@ -468,6 +525,43 @@ test('Vertex AI readiness names gcloud and the project setting, never a proxy lo
   assert.equal(describeProxyProviderAuth('muse', 'auth-unknown'), 'status unavailable');
 });
 
+test('Google AI Ultra plan readiness names the proxy sign-in, and exit 2 names both of its causes', () => {
+  const { describeProxyProviderAuth, getProxyProviderReadiness } = require('../lib/commands.js');
+  const healthy = { proxyBinary: true, proxyModels: true, shimRunning: true, servingVersionMatches: true };
+  const tests = {
+    'success: signed in': {
+      auth: 'ready',
+      message: /^Google AI Ultra plan readiness confirms local binary, \/v1\/models, a stored sign-in for the OAuth client in use, shim, and serving-version checks\./,
+      doctor: /^authenticated$/,
+    },
+    'error: no sign-in': {
+      auth: 'auth-missing',
+      message: /^claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" google-ai-plan auth login`\.$/,
+      doctor: /^MISSING \(claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" google-ai-plan auth login`\.\)$/,
+    },
+    'error: a stored sign-in the proxy cannot use, or an invalid setting': {
+      auth: 'config-invalid',
+      message: /^claude-code-proxy reports a stored Google AI Ultra plan sign-in it cannot use \(issued to another OAuth client than the one in use, or from an older proxy version\) or an invalid Google AI Ultra plan setting\. Run `".*" google-ai-plan auth status` to see which: sign in again with `".*" google-ai-plan auth login`, or correct CCP_GOOGLE_AI_PLAN_CLIENT_ID, CCP_GOOGLE_AI_PLAN_CLIENT_SECRET, CCP_GOOGLE_AI_PLAN_BASE_URL or CCP_GOOGLE_AI_PLAN_USER_AGENT where the gateway starts, or the googleAiPlan section of .*config\.json\.$/,
+      doctor: /^NOT CONFIGURED \(claude-code-proxy reports a stored Google AI Ultra plan sign-in it cannot use/,
+    },
+    'error: status did not answer': {
+      auth: 'auth-unknown',
+      message: /^claude-code-proxy could not report Google AI Ultra plan sign-in status\.$/,
+      doctor: /^status unavailable$/,
+    },
+  };
+  for (const [name, { auth, message, doctor }] of Object.entries(tests)) {
+    const readiness = getProxyProviderReadiness('google-ai-plan', { checks: healthy }, { authState: () => auth });
+    assert.equal(readiness.state, auth, name);
+    assert.equal(readiness.ready, auth === 'ready', name);
+    assert.match(readiness.message, message, name);
+    assert.doesNotMatch(readiness.message, /vertex|gcloud/i, `${name}: none of Vertex AI's fixes`);
+    assert.match(describeProxyProviderAuth('google-ai-plan', auth), doctor, name);
+  }
+  // Vertex AI keeps its own config-invalid wording.
+  assert.match(getProxyProviderReadiness('vertex', { checks: healthy }, { authState: () => 'config-invalid' }).message, /most often an unset Google Cloud project/);
+});
+
 test('the Sidequest catalog lists every proxy provider under its own slug and readiness', (t) => {
   const { buildCatalog } = require('../lib/commands.js');
   const proxyModels = require('../lib/proxy-models.js');
@@ -495,6 +589,8 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     'claude-vertex/anthropic/claude-sonnet-5-5[1m]',
     'claude-vertex/mistralai/codestral-2',
     'claude-vertex/endpoint/my-llm',
+    'claude-google-ai-plan/gemini-4-carbon[1m]',
+    'claude-google-ai-plan/gemini-pro-orchestrator-neon[1m]',
     'claude-opus-5-5',
   ], codexReadiness);
 
@@ -518,8 +614,11 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     { slug: 'vertex-anthropic-claude-s-b52873', id: 'claude-vertex/anthropic/claude-sonnet-5-5[1m]', label: 'vertex/anthropic/claude-sonnet-5-5 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-mistralai-codestral-2', id: 'claude-vertex/mistralai/codestral-2', label: 'vertex/mistralai/codestral-2 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-endpoint-my-llm', id: 'claude-vertex/endpoint/my-llm', label: 'vertex/endpoint/my-llm (Vertex AI)', provider: 'vertex' },
+    { slug: 'google-ai-plan-gemini-4-carbon', id: 'claude-google-ai-plan/gemini-4-carbon[1m]', label: 'google-ai-plan/gemini-4-carbon (Google AI Ultra plan)', provider: 'google-ai-plan' },
+    // The orchestrator ids pass the 32-character limit, so the hash tells the Carbon and Neon ones apart.
+    { slug: 'google-ai-plan-gemini-pro-157ead', id: 'claude-google-ai-plan/gemini-pro-orchestrator-neon[1m]', label: 'google-ai-plan/gemini-pro-orchestrator-neon (Google AI Ultra plan)', provider: 'google-ai-plan' },
   ]);
-  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex']) {
+  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'google-ai-plan']) {
     assert.equal(catalog.providers[provider].state, 'binary-missing', provider);
     assert.equal(catalog.providers[provider].ready, false, provider);
   }
@@ -689,6 +788,38 @@ test('Vertex AI rows reach the proxy and compact 40000 below their documented wi
       const { error } = JSON.parse(second.body);
       assert.equal(error.type, 'request_too_large', name);
       assert.ok(error.message.startsWith(`Prompt is too long for the Vertex AI context window; compact and retry. (${trigger + 1} tokens > ${trigger} tokens)`), `${name}: ${error.message}`);
+      assert.equal(proxy.received.length, 1, `${name}: the refused turn is not forwarded`);
+    });
+  }
+});
+
+test('Google AI Ultra plan rows reach the proxy and compact 40000 below their documented window', async (t) => {
+  const tests = {
+    'Gemini 4 Carbon, a window above the [1m] client window': { model: 'claude-google-ai-plan/gemini-4-carbon[1m]', backend: 'google-ai-plan/gemini-4-carbon', trigger: 1008576 },
+    'Gemini 4 Neon, the 512K Antigravity figure': { model: 'claude-google-ai-plan/gemini-4-neon[1m]', backend: 'google-ai-plan/gemini-4-neon', trigger: 472000 },
+  };
+  for (const [name, { model, backend, trigger }] of Object.entries(tests)) {
+    await t.test(name, async (st) => {
+      const proxy = await listingProxy(st, (body, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: {}, usage: { input_tokens: trigger + 1, output_tokens: 1 } })}\n\n`
+          + 'event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      });
+      const anthropic = await anthropicUpstream(st);
+      const { port } = await spawnShim(st, proxy.port, anthropic.url);
+      const session = { 'x-claude-code-session-id': `google-ai-plan-sentry-${backend}` };
+
+      const first = await request(port, 'POST', '/v1/messages', messageBody(model), session);
+      assert.equal(first.status, 200, `${name}: ${first.body}`);
+      assert.equal(proxy.received.length, 1, `${name}: the first turn reaches the proxy`);
+      assert.equal(proxy.received[0].body.model, backend, `${name}: the proxy gets the id it listed, prefix included`);
+      assert.equal(anthropic.received.length, 0, `${name}: nothing reaches api.anthropic.com`);
+
+      const second = await request(port, 'POST', '/v1/messages', messageBody(model), session);
+      assert.equal(second.status, 413, `${name}: the turn after usage passed ${trigger} gets the compaction signal: ${second.body}`);
+      const { error } = JSON.parse(second.body);
+      assert.equal(error.type, 'request_too_large', name);
+      assert.ok(error.message.startsWith(`Prompt is too long for the Google AI Ultra plan context window; compact and retry. (${trigger + 1} tokens > ${trigger} tokens)`), `${name}: ${error.message}`);
       assert.equal(proxy.received.length, 1, `${name}: the refused turn is not forwarded`);
     });
   }

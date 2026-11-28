@@ -14,6 +14,7 @@ const ANTHROPIC_STYLE_ALIAS_RE = /^(?:claude-|anthropic-)|^(?:haiku|sonnet|opus|
 const PROVIDER_LABELS = Object.freeze({
   codex: 'Codex',
   cursor: 'Cursor',
+  'google-ai-plan': 'Google AI Ultra plan',
   grok: 'Grok',
   kimi: 'Kimi',
   lmstudio: 'LM Studio',

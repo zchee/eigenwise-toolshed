@@ -461,6 +461,58 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
   }
 });
 
+test('Google AI Ultra plan rows carry the documented window, the smaller one for the Neon models', (t) => {
+  const { effectiveSentryPolicy, gatewayModel } = require(WORKER);
+  const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
+  const proxyModels = require('../lib/proxy-models.js');
+
+  // Every model claude-code-proxy's google-ai-plan provider lists at dev 111f808, copied from its
+  // models.rs (the provider's docs page last changed the window text at 4e63bcd). Google's model
+  // list gives each 1048576 tokens; Google's Antigravity documentation gives Gemini 4 Neon up to
+  // 512K, read as 512000, and the Neon orchestrator is built on Neon.
+  const tests = {
+    'Gemini 4 Hydrogen': { backendId: 'google-ai-plan/gemini-4-hydrogen', backendWindow: 1048576, advertised: 1000000 },
+    'Gemini 4 Carbon': { backendId: 'google-ai-plan/gemini-4-carbon', backendWindow: 1048576, advertised: 1000000 },
+    'the Carbon orchestrator': { backendId: 'google-ai-plan/gemini-pro-orchestrator-carbon', backendWindow: 1048576, advertised: 1000000 },
+    'Gemini 4 Neon, the Antigravity figure': { backendId: 'google-ai-plan/gemini-4-neon', backendWindow: 512000, advertised: 512000 },
+    'the Neon orchestrator, the Antigravity figure': { backendId: 'google-ai-plan/gemini-pro-orchestrator-neon', backendWindow: 512000, advertised: 512000 },
+  };
+  for (const [name, { backendId, backendWindow, advertised }] of Object.entries(tests)) {
+    const policy = resolveGatewayModelPolicy(`claude-${backendId}[1m]`);
+    assert.equal(policy.backend, 'google-ai-plan', name);
+    assert.equal(policy.transport, 'proxy', `${name}: only claude-code-proxy serves the plan`);
+    assert.equal(policy.backendId, backendId, name);
+    assert.equal(policy.backendWindow, backendWindow, name);
+    assert.equal(policy.sentry, 'synthetic-413', name);
+    assert.match(policy.measurement, /\b2026-11-29\b.*; not a live probe$/, `${name}: the row names its dated source`);
+    assert.equal(gatewayClientModelId(backendId), `claude-${backendId}[1m]`, `${name}: a window above 200k takes the [1m] alias`);
+    assert.equal(gatewayModel(backendId, 'google-ai-plan').max_input_tokens, advertised, `${name}: never advertised above the [1m] client window`);
+    assert.equal(effectiveSentryPolicy(policy).compactTrigger, backendWindow - 40000, `${name}: the sentry keeps one turn of headroom`);
+  }
+  const planRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'google-ai-plan');
+  assert.deepEqual(planRows.map((policy) => policy.backendId).sort(), Object.values(tests).map(({ backendId }) => backendId).sort());
+  // The bare Gemini ids stay Vertex AI rows with Vertex AI's own window.
+  assert.equal(MODEL_WINDOW_POLICY['gemini-4-neon'].backend, 'vertex');
+  assert.equal(MODEL_WINDOW_POLICY['gemini-4-neon'].backendWindow, 1048576);
+  // No context-window setting covers the plan, so a saved Codex or Grok cap never shrinks its rows.
+  assert.equal(contextWindowCap('google-ai-plan', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
+
+  // The proxy also accepts Google's own id for the Carbon orchestrator and any other prefixed id,
+  // but lists neither, so they have no row: listed, they are unmeasured 200k rows with no sentry.
+  const unlisted = ['google-ai-plan/gemini-pro-orchestrator', 'google-ai-plan/gemini-9-xenon'];
+  for (const backendId of unlisted) assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, backendId), false, backendId);
+  const previous = proxyModels.proxyModelRoutes();
+  t.after(() => proxyModels.setProxyModelRoutes(previous));
+  proxyModels.setProxyModelRoutes(unlisted.map((id) => ({ id, provider: 'google-ai-plan' })));
+  for (const backendId of unlisted) {
+    const policy = resolveGatewayModelPolicy(`claude-${backendId}`);
+    assert.equal(policy.backend, 'google-ai-plan', backendId);
+    assert.equal(policy.transport, 'proxy', backendId);
+    assert.equal(policy.sentry, 'none', backendId);
+    assert.equal(gatewayModel(backendId, 'google-ai-plan').max_input_tokens, 200000, backendId);
+  }
+});
+
 test('Codex sentry derives a headroom-preserving trigger for each policy row', () => {
   const { effectiveSentryPolicy } = require(WORKER);
   const { resolveGatewayModelPolicy } = require(RUNTIME);

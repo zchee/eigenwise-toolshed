@@ -1675,9 +1675,9 @@ function getGrokReadiness({ readAuth = grokBackend.readGrokAuth } = {}) {
 // The Google AI Ultra plan's status reads only the stored sign-in and does not contact Google. It
 // exits 2, as every provider's status does on an error other than "Not authenticated", when the
 // stored sign-in cannot be used (issued to another OAuth client than the one in use, an older
-// DPoP-bound sign-in, or an unreadable credential store) or a googleAiPlan setting is invalid. Each
+// DPoP-bound sign-in, or an unreadable credential store) or a googleAi setting is invalid. Each
 // is fixed by a new login or a setting, not by waiting, so that exit is its own config-invalid state.
-const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'google-ai-plan']);
+const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'google-ai']);
 
 function vertexProjectIsSet(env, configDirectory) {
   const isSet = (value) => typeof value === 'string' && value.trim() !== '';
@@ -1801,7 +1801,7 @@ const PROXY_PROVIDER_CREDENTIAL_FIXES = {
 // What each provider's config-invalid state asks the user to change.
 const PROXY_PROVIDER_CONFIG_FIXES = {
   vertex: (label) => `claude-code-proxy reports a missing or invalid ${label} setting, most often an unset Google Cloud project: set vertex.project in ${path.join(proxyConfigDirectory(), 'config.json')}, or CCP_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT where the gateway starts. Run \`"${PROXY_BIN}" vertex auth status\` to see which setting.`,
-  'google-ai-plan': (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" google-ai-plan auth status\` to see which: sign in again with \`"${PROXY_BIN}" google-ai-plan auth login\`, or correct CCP_GOOGLE_AI_PLAN_CLIENT_ID, CCP_GOOGLE_AI_PLAN_CLIENT_SECRET, CCP_GOOGLE_AI_PLAN_BASE_URL or CCP_GOOGLE_AI_PLAN_USER_AGENT where the gateway starts, or the googleAiPlan section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+  'google-ai': (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" google-ai auth status\` to see which: sign in again with \`"${PROXY_BIN}" google-ai auth login\`, or correct CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_BASE_URL or CCP_GOOGLE_AI_USER_AGENT where the gateway starts, or the googleAi section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
 };
 
 const PROXY_PROVIDER_READINESS_REASONS = {
@@ -1821,7 +1821,7 @@ function proxyProviderCredentialCheck(provider) {
   if (provider === 'opencode') return 'API key presence';
   if (provider === LOCAL_PROVIDER) return 'llama-server reachability';
   if (provider === LMSTUDIO_PROVIDER) return 'LM Studio server reachability';
-  if (provider === 'google-ai-plan') return 'a stored sign-in for the OAuth client in use';
+  if (provider === 'google-ai') return 'a stored sign-in for the OAuth client in use';
   return provider === 'vertex' ? 'Google credentials and Vertex settings' : 'authentication';
 }
 

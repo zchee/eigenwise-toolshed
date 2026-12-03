@@ -12,9 +12,10 @@ const PROXY_DISPLAY_NAME_RE = /^(.+) \(([a-z0-9][a-z0-9-]*)\)$/;
 // to the proxy would silently replace Claude with another vendor's model.
 const ANTHROPIC_STYLE_ALIAS_RE = /^(?:claude-|anthropic-)|^(?:haiku|sonnet|opus|fable)$/;
 const PROVIDER_LABELS = Object.freeze({
+  antigravity: 'Google AI Ultra plan',
   codex: 'Codex',
   cursor: 'Cursor',
-  'google-ai': 'Google AI Ultra plan',
+  'google-ai': 'Gemini API',
   grok: 'Grok',
   kimi: 'Kimi',
   lmstudio: 'LM Studio',

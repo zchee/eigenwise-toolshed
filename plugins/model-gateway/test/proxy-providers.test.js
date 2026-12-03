@@ -14,8 +14,9 @@ const { gatewayTestEnvironment, startGateway } = require('./support.js');
 // too: a Gemini model under its bare id and again as vertex/<id>, partner models as
 // vertex/<publisher>/<id>, and a deployed endpoint from the proxy's own config.json. A Gemini 4
 // model also has a -fast name, bare and under vertex/, which asks Vertex AI for Priority PayGo.
-// The google-ai rows are the dev branch's whole fixed list for the Google AI Ultra plan, each
-// under the google-ai/ prefix because the bare Gemini ids belong to Vertex AI.
+// The google-ai rows are the dev branch's whole list for the Gemini API, and the antigravity rows
+// its whole fixed list for the Google AI Ultra plan; each carries its provider's prefix because the
+// bare Gemini ids belong to Vertex AI. The plan's provider was called google-ai until dev 38881d9.
 const PROXY_LISTING = [
   ['claude-opus-5-5', 'codex'],
   ['haiku', 'codex'],
@@ -42,11 +43,14 @@ const PROXY_LISTING = [
   ['vertex/gemini-4-argon', 'vertex'],
   ['vertex/gemini-4-carbon-fast', 'vertex'],
   ['vertex/mistralai/codestral-2', 'vertex'],
+  ['google-ai/gemini-4-carbon', 'google-ai'],
   ['google-ai/gemini-4-hydrogen', 'google-ai'],
   ['google-ai/gemini-4-neon', 'google-ai'],
-  ['google-ai/gemini-4-carbon', 'google-ai'],
-  ['google-ai/gemini-pro-orchestrator-carbon', 'google-ai'],
-  ['google-ai/gemini-pro-orchestrator-neon', 'google-ai'],
+  ['antigravity/gemini-4-carbon', 'antigravity'],
+  ['antigravity/gemini-4-hydrogen', 'antigravity'],
+  ['antigravity/gemini-4-neon', 'antigravity'],
+  ['antigravity/gemini-pro-orchestrator-carbon', 'antigravity'],
+  ['antigravity/gemini-pro-orchestrator-neon', 'antigravity'],
 ].map(([id, provider]) => ({ type: 'model', object: 'model', id, display_name: `${id} (${provider})` }));
 
 function listen(server) {
@@ -180,12 +184,17 @@ test('the shim advertises every proxy provider row and none of its Claude aliase
     { id: 'claude-vertex/anthropic/fable-5-2[1m]', display_name: 'vertex/anthropic/claude-fable-5-2 (Vertex AI)', type: 'model', max_input_tokens: 1000000 },
     { id: 'claude-vertex/endpoint/my-llm', display_name: 'vertex/endpoint/my-llm (Vertex AI)', type: 'model', max_input_tokens: 200000 },
     { id: 'claude-vertex/mistralai/codestral-2', display_name: 'vertex/mistralai/codestral-2 (Vertex AI)', type: 'model', max_input_tokens: 200000 },
-    { id: 'claude-google-ai/gemini-4-hydrogen[1m]', display_name: 'google-ai/gemini-4-hydrogen (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    // The same three Gemini 4 models on a Gemini API key and on the Google AI Ultra plan are
+    // different rows: the prefix names who serves and bills the request.
+    { id: 'claude-google-ai/gemini-4-carbon[1m]', display_name: 'google-ai/gemini-4-carbon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-google-ai/gemini-4-hydrogen[1m]', display_name: 'google-ai/gemini-4-hydrogen (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-google-ai/gemini-4-neon[1m]', display_name: 'google-ai/gemini-4-neon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-antigravity/gemini-4-carbon[1m]', display_name: 'antigravity/gemini-4-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-antigravity/gemini-4-hydrogen[1m]', display_name: 'antigravity/gemini-4-hydrogen (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
     // Google's Antigravity documentation gives Gemini 4 Neon up to 512K, below Google's model list.
-    { id: 'claude-google-ai/gemini-4-neon[1m]', display_name: 'google-ai/gemini-4-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
-    { id: 'claude-google-ai/gemini-4-carbon[1m]', display_name: 'google-ai/gemini-4-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
-    { id: 'claude-google-ai/gemini-pro-orchestrator-carbon[1m]', display_name: 'google-ai/gemini-pro-orchestrator-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
-    { id: 'claude-google-ai/gemini-pro-orchestrator-neon[1m]', display_name: 'google-ai/gemini-pro-orchestrator-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
+    { id: 'claude-antigravity/gemini-4-neon[1m]', display_name: 'antigravity/gemini-4-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
+    { id: 'claude-antigravity/gemini-pro-orchestrator-carbon[1m]', display_name: 'antigravity/gemini-pro-orchestrator-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-antigravity/gemini-pro-orchestrator-neon[1m]', display_name: 'antigravity/gemini-pro-orchestrator-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
   ]);
   // The proxy lists vertex/gemini-4-argon beside the bare id; one model gets one picker row.
   assert.equal(listed.some((model) => model.id.startsWith('claude-vertex/gemini-')), false);
@@ -372,11 +381,12 @@ test('a non-Codex context overflow is normalized so Claude Code compacts', async
 });
 
 test('Gemini\'s own over-length refusal from a proxy provider becomes the 413 that makes Claude Code compact', async (t) => {
-  // Gemini words an over-long prompt this way, and the proxy's vertex and google-ai providers
-  // pass it on as a 400 invalid_request_error with Google's text.
+  // Gemini words an over-long prompt this way, and the proxy's vertex and antigravity providers
+  // pass it on as a 400 invalid_request_error with Google's text. How the Interactions API behind
+  // the google-ai provider words it has not been observed, so that provider is not a case here.
   const geminiOverflow = 'The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).';
   const tests = {
-    'Google AI Ultra plan': 'claude-google-ai/gemini-4-carbon[1m]',
+    'Google AI Ultra plan': 'claude-antigravity/gemini-4-carbon[1m]',
     'Vertex AI': 'claude-gemini-4-argon[1m]',
   };
   for (const [name, model] of Object.entries(tests)) {
@@ -404,7 +414,7 @@ test('Gemini\'s own over-length refusal from a proxy provider becomes the 413 th
   });
   const anthropic = await anthropicUpstream(t);
   const { port } = await spawnShim(t, proxy.port, anthropic.url);
-  const response = await request(port, 'POST', '/v1/messages', messageBody('claude-google-ai/gemini-4-carbon[1m]'));
+  const response = await request(port, 'POST', '/v1/messages', messageBody('claude-antigravity/gemini-4-carbon[1m]'));
   assert.equal(response.status, 400, response.body);
   assert.match(JSON.parse(response.body).error.message, /stop_sequences is not supported/);
 });
@@ -414,7 +424,15 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
   const configDirectory = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'model-gateway-proxy-config-'));
   t.after(() => fs.rmSync(configDirectory, { recursive: true, force: true }));
   const calls = [];
-  const exitWith = (status) => (bin, args) => { calls.push(args); return { status }; };
+  const exitWith = (status, stdout) => (bin, args) => { calls.push(args); return { status, stdout }; };
+  // What `claude-code-proxy google-ai auth status` printed at dev 33d6cad, with an empty config
+  // directory: every failure exits 2, and only a missing key prints the settings it resolved.
+  const geminiApiStatus = {
+    keyConfigured: 'API key configured: true\nSource: CCP_GOOGLE_AI_API_KEY\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\n',
+    keyMissing: 'API key configured: false\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\nGemini API key is not configured. Set CCP_GOOGLE_AI_API_KEY, GEMINI_API_KEY, or googleAi.apiKey in config.json. GOOGLE_API_KEY is not read.\n',
+    renamedProviderSetting: 'CCP_GOOGLE_AI_CLIENT_ID belonged to the Google AI Ultra plan provider, now named antigravity. Use CCP_ANTIGRAVITY_CLIENT_ID for Antigravity. Gemini API uses an API key. Set CCP_GOOGLE_AI_API_KEY, GEMINI_API_KEY, or googleAi.apiKey in config.json. GOOGLE_API_KEY is not read.\n',
+    invalidSetting: 'Invalid Gemini API setting CCP_GOOGLE_AI_API_VERSION: must be v1 or v1beta\n',
+  };
   const tests = {
     'success: signed in': { provider: 'kimi', run: exitWith(0), expected: 'ready' },
     'error: signed out': { provider: 'cursor', run: exitWith(1), expected: 'auth-missing' },
@@ -430,11 +448,20 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     // machine that never set Vertex AI up that process would wait on Google's metadata server.
     'error: Vertex without a project': { provider: 'vertex', env: {}, run: exitWith(0), expected: 'config-invalid', spawns: false },
     'error: Vertex with only blank project variables': { provider: 'vertex', env: { CCP_VERTEX_PROJECT: '', GOOGLE_CLOUD_PROJECT: '  ' }, run: exitWith(0), expected: 'config-invalid', spawns: false },
-    'success: Google AI Ultra plan signed in': { provider: 'google-ai', run: exitWith(0), expected: 'ready' },
-    'error: Google AI Ultra plan signed out': { provider: 'google-ai', run: exitWith(1), expected: 'auth-missing' },
-    // Exit 2 is a stored sign-in the proxy cannot use or an invalid googleAi setting.
-    'error: Google AI Ultra plan sign-in for another client, or an invalid setting': { provider: 'google-ai', run: exitWith(2), expected: 'config-invalid' },
-    'error: Google AI Ultra plan status timed out': { provider: 'google-ai', run: exitWith(null), expected: 'auth-unknown' },
+    'success: Google AI Ultra plan signed in': { provider: 'antigravity', run: exitWith(0), expected: 'ready' },
+    'error: Google AI Ultra plan signed out': { provider: 'antigravity', run: exitWith(1), expected: 'auth-missing' },
+    // Exit 2 is a stored sign-in the proxy cannot use or an invalid antigravity setting.
+    'error: Google AI Ultra plan sign-in for another client, or an invalid setting': { provider: 'antigravity', run: exitWith(2), expected: 'config-invalid' },
+    'error: Google AI Ultra plan status timed out': { provider: 'antigravity', run: exitWith(null), expected: 'auth-unknown' },
+    'success: Gemini API key configured': { provider: 'google-ai', run: exitWith(0, geminiApiStatus.keyConfigured), expected: 'ready' },
+    // The Gemini API status has no exit 1: a missing key and an invalid setting both exit 2.
+    'error: Gemini API without a key': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'auth-missing' },
+    'error: Gemini API with a setting of the renamed plan provider': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.renamedProviderSetting), expected: 'config-invalid' },
+    'error: Gemini API with an invalid setting': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.invalidSetting), expected: 'config-invalid' },
+    'error: Gemini API exit 2 with no output to read': { provider: 'google-ai', run: exitWith(2), expected: 'config-invalid' },
+    'error: Gemini API status timed out': { provider: 'google-ai', run: exitWith(null), expected: 'auth-unknown' },
+    // The line is the Gemini API's; the same text from another provider's status changes nothing.
+    'error: Google AI Ultra plan exit 2 is never a missing API key': { provider: 'antigravity', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'config-invalid' },
     'success: OpenCode key in the proxy env var': { provider: 'opencode', env: { CCP_OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'success: OpenCode key in the OpenCode env var': { provider: 'opencode', env: { OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'error: OpenCode without a key': { provider: 'opencode', env: {}, expected: 'auth-missing' },
@@ -448,7 +475,10 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     ['kimi', 'auth', 'status'], ['cursor', 'auth', 'status'], ['kimi', 'auth', 'status'],
     ['muse', 'auth', 'status'], ['muse', 'auth', 'status'], ['muse', 'auth', 'status'],
     ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'],
-    ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'],
+    ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'],
+    ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'],
+    ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'],
+    ['antigravity', 'auth', 'status'],
   ]);
 
   fs.writeFileSync(path.join(configDirectory, 'config.json'), JSON.stringify({ opencode: { apiKey: 'from-config' }, vertex: { project: 'from-config' } }));
@@ -518,7 +548,7 @@ test('Vertex AI readiness names gcloud and the project setting, never a proxy lo
     assert.doesNotMatch(readiness.message, /vertex auth login/, name);
     assert.match(describeProxyProviderAuth('vertex', auth), doctor, name);
   }
-  // Only Vertex gives exit 2 its own meaning; doctor still prints the other providers' lines as before.
+  // Kimi, Cursor and Muse give exit 2 no meaning of their own; doctor prints their lines as before.
   assert.equal(describeProxyProviderAuth('kimi', 'ready'), 'authenticated');
   assert.equal(describeProxyProviderAuth('opencode', 'ready'), 'API key present');
   assert.match(describeProxyProviderAuth('kimi', 'auth-missing'), /^MISSING \(claude-code-proxy has no Kimi sign-in\. Run `".*" kimi auth login`\.\)$/);
@@ -536,12 +566,12 @@ test('Google AI Ultra plan readiness names the proxy sign-in, and exit 2 names b
     },
     'error: no sign-in': {
       auth: 'auth-missing',
-      message: /^claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" google-ai auth login`\.$/,
-      doctor: /^MISSING \(claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" google-ai auth login`\.\)$/,
+      message: /^claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" antigravity auth login`\.$/,
+      doctor: /^MISSING \(claude-code-proxy has no Google AI Ultra plan sign-in\. Run `".*" antigravity auth login`\.\)$/,
     },
     'error: a stored sign-in the proxy cannot use, or an invalid setting': {
       auth: 'config-invalid',
-      message: /^claude-code-proxy reports a stored Google AI Ultra plan sign-in it cannot use \(issued to another OAuth client than the one in use, or from an older proxy version\) or an invalid Google AI Ultra plan setting\. Run `".*" google-ai auth status` to see which: sign in again with `".*" google-ai auth login`, or correct CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_BASE_URL or CCP_GOOGLE_AI_USER_AGENT where the gateway starts, or the googleAi section of .*config\.json\.$/,
+      message: /^claude-code-proxy reports a stored Google AI Ultra plan sign-in it cannot use \(issued to another OAuth client than the one in use, or from an older proxy version\) or an invalid Google AI Ultra plan setting\. Run `".*" antigravity auth status` to see which: sign in again with `".*" antigravity auth login`, or correct CCP_ANTIGRAVITY_CLIENT_ID, CCP_ANTIGRAVITY_CLIENT_SECRET, CCP_ANTIGRAVITY_BASE_URL or CCP_ANTIGRAVITY_USER_AGENT where the gateway starts, or the antigravity section of .*config\.json\.$/,
       doctor: /^NOT CONFIGURED \(claude-code-proxy reports a stored Google AI Ultra plan sign-in it cannot use/,
     },
     'error: status did not answer': {
@@ -551,15 +581,52 @@ test('Google AI Ultra plan readiness names the proxy sign-in, and exit 2 names b
     },
   };
   for (const [name, { auth, message, doctor }] of Object.entries(tests)) {
-    const readiness = getProxyProviderReadiness('google-ai', { checks: healthy }, { authState: () => auth });
+    const readiness = getProxyProviderReadiness('antigravity', { checks: healthy }, { authState: () => auth });
     assert.equal(readiness.state, auth, name);
     assert.equal(readiness.ready, auth === 'ready', name);
     assert.match(readiness.message, message, name);
     assert.doesNotMatch(readiness.message, /vertex|gcloud/i, `${name}: none of Vertex AI's fixes`);
-    assert.match(describeProxyProviderAuth('google-ai', auth), doctor, name);
+    assert.doesNotMatch(readiness.message, /google-ai|googleAi|GOOGLE_AI/, `${name}: none of the names the proxy took from this provider`);
+    assert.match(describeProxyProviderAuth('antigravity', auth), doctor, name);
   }
   // Vertex AI keeps its own config-invalid wording.
   assert.match(getProxyProviderReadiness('vertex', { checks: healthy }, { authState: () => 'config-invalid' }).message, /most often an unset Google Cloud project/);
+});
+
+test('Gemini API readiness asks for an API key, never for a sign-in command', () => {
+  const { describeProxyProviderAuth, getProxyProviderReadiness } = require('../lib/commands.js');
+  const healthy = { proxyBinary: true, proxyModels: true, shimRunning: true, servingVersionMatches: true };
+  const tests = {
+    'success: a key is configured': {
+      auth: 'ready',
+      message: /^Gemini API readiness confirms local binary, \/v1\/models, API key presence and Gemini API settings, shim, and serving-version checks\./,
+      doctor: /^API key present$/,
+    },
+    'error: no key': {
+      auth: 'auth-missing',
+      message: /^The Gemini API needs an API key: set CCP_GOOGLE_AI_API_KEY or GEMINI_API_KEY where the gateway starts \(the proxy inherits the gateway's environment\), or googleAi\.apiKey in .*config\.json; GOOGLE_API_KEY is not read\. The proxy reads the key when it starts, so restart the gateway afterwards: `node ".*" stop`, then `node ".*" start`\. `".*" google-ai auth status` shows which source is used; `google-ai auth login` only prints these instructions\.$/,
+      doctor: /^MISSING \(The Gemini API needs an API key: set CCP_GOOGLE_AI_API_KEY or GEMINI_API_KEY/,
+    },
+    'error: an invalid setting, most likely one the renamed plan provider left behind': {
+      auth: 'config-invalid',
+      message: /^claude-code-proxy reports an invalid Gemini API setting\. Run `".*" google-ai auth status` to see which one, then correct the CCP_GOOGLE_AI_\* variable where the gateway starts, or the googleAi section of .*config\.json\. The proxy rejects the client ID, client secret and user agent settings \(CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_USER_AGENT, googleAi\.clientId, googleAi\.clientSecret, googleAi\.userAgent\) and a Cloud Code PA base URL: they belonged to the Google AI Ultra plan provider, now named antigravity, so move them to CCP_ANTIGRAVITY_\* or the antigravity section\.$/,
+      doctor: /^NOT CONFIGURED \(claude-code-proxy reports an invalid Gemini API setting/,
+    },
+    'error: status did not answer': {
+      auth: 'auth-unknown',
+      message: /^claude-code-proxy could not report Gemini API sign-in status\.$/,
+      doctor: /^status unavailable$/,
+    },
+  };
+  for (const [name, { auth, message, doctor }] of Object.entries(tests)) {
+    const readiness = getProxyProviderReadiness('google-ai', { checks: healthy }, { authState: () => auth });
+    assert.equal(readiness.state, auth, name);
+    assert.equal(readiness.ready, auth === 'ready', name);
+    assert.match(readiness.message, message, name);
+    // `google-ai auth login` exits 2 with setup text, so it is never offered as the fix.
+    assert.doesNotMatch(readiness.message, /Run `"[^`]*" google-ai auth login`|has no Gemini API sign-in/, name);
+    assert.match(describeProxyProviderAuth('google-ai', auth), doctor, name);
+  }
 });
 
 test('the Sidequest catalog lists every proxy provider under its own slug and readiness', (t) => {
@@ -590,7 +657,8 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     'claude-vertex/mistralai/codestral-2',
     'claude-vertex/endpoint/my-llm',
     'claude-google-ai/gemini-4-carbon[1m]',
-    'claude-google-ai/gemini-pro-orchestrator-neon[1m]',
+    'claude-antigravity/gemini-4-carbon[1m]',
+    'claude-antigravity/gemini-pro-orchestrator-neon[1m]',
     'claude-opus-5-5',
   ], codexReadiness);
 
@@ -614,11 +682,14 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     { slug: 'vertex-anthropic-claude-s-b52873', id: 'claude-vertex/anthropic/claude-sonnet-5-5[1m]', label: 'vertex/anthropic/claude-sonnet-5-5 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-mistralai-codestral-2', id: 'claude-vertex/mistralai/codestral-2', label: 'vertex/mistralai/codestral-2 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-endpoint-my-llm', id: 'claude-vertex/endpoint/my-llm', label: 'vertex/endpoint/my-llm (Vertex AI)', provider: 'vertex' },
-    { slug: 'google-ai-gemini-4-carbon', id: 'claude-google-ai/gemini-4-carbon[1m]', label: 'google-ai/gemini-4-carbon (Google AI Ultra plan)', provider: 'google-ai' },
+    // This slug named the Google AI Ultra plan's Carbon until the proxy gave the prefix to the
+    // Gemini API; a board route pinned to it now reaches the Gemini API.
+    { slug: 'google-ai-gemini-4-carbon', id: 'claude-google-ai/gemini-4-carbon[1m]', label: 'google-ai/gemini-4-carbon (Gemini API)', provider: 'google-ai' },
+    { slug: 'antigravity-gemini-4-carbon', id: 'claude-antigravity/gemini-4-carbon[1m]', label: 'antigravity/gemini-4-carbon (Google AI Ultra plan)', provider: 'antigravity' },
     // The orchestrator ids pass the 32-character limit, so the hash tells the Carbon and Neon ones apart.
-    { slug: 'google-ai-gemini-pro-orch-9b9435', id: 'claude-google-ai/gemini-pro-orchestrator-neon[1m]', label: 'google-ai/gemini-pro-orchestrator-neon (Google AI Ultra plan)', provider: 'google-ai' },
+    { slug: 'antigravity-gemini-pro-or-d6f7c9', id: 'claude-antigravity/gemini-pro-orchestrator-neon[1m]', label: 'antigravity/gemini-pro-orchestrator-neon (Google AI Ultra plan)', provider: 'antigravity' },
   ]);
-  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'google-ai']) {
+  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'google-ai', 'antigravity']) {
     assert.equal(catalog.providers[provider].state, 'binary-missing', provider);
     assert.equal(catalog.providers[provider].ready, false, provider);
   }
@@ -793,12 +864,14 @@ test('Vertex AI rows reach the proxy and compact 40000 below their documented wi
   }
 });
 
-test('Google AI Ultra plan rows reach the proxy and compact 40000 below their documented window', async (t) => {
+test('Google AI Ultra plan and Gemini API rows reach the proxy and compact 40000 below their documented window', async (t) => {
   const tests = {
-    'Gemini 4 Carbon, a window above the [1m] client window': { model: 'claude-google-ai/gemini-4-carbon[1m]', backend: 'google-ai/gemini-4-carbon', trigger: 1008576 },
-    'Gemini 4 Neon, the 512K Antigravity figure': { model: 'claude-google-ai/gemini-4-neon[1m]', backend: 'google-ai/gemini-4-neon', trigger: 472000 },
+    'the plan\'s Gemini 4 Carbon, a window above the [1m] client window': { model: 'claude-antigravity/gemini-4-carbon[1m]', backend: 'antigravity/gemini-4-carbon', label: 'Google AI Ultra plan', trigger: 1008576 },
+    'the plan\'s Gemini 4 Neon, the 512K Antigravity figure': { model: 'claude-antigravity/gemini-4-neon[1m]', backend: 'antigravity/gemini-4-neon', label: 'Google AI Ultra plan', trigger: 472000 },
+    // The same model under the Gemini API prefix has the Gemini API's window, not the plan's.
+    'the Gemini API\'s Gemini 4 Neon, the models.dev figure': { model: 'claude-google-ai/gemini-4-neon[1m]', backend: 'google-ai/gemini-4-neon', label: 'Gemini API', trigger: 1008576 },
   };
-  for (const [name, { model, backend, trigger }] of Object.entries(tests)) {
+  for (const [name, { model, backend, label, trigger }] of Object.entries(tests)) {
     await t.test(name, async (st) => {
       const proxy = await listingProxy(st, (body, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -807,7 +880,7 @@ test('Google AI Ultra plan rows reach the proxy and compact 40000 below their do
       });
       const anthropic = await anthropicUpstream(st);
       const { port } = await spawnShim(st, proxy.port, anthropic.url);
-      const session = { 'x-claude-code-session-id': `google-ai-sentry-${backend}` };
+      const session = { 'x-claude-code-session-id': `gemini-sentry-${backend}` };
 
       const first = await request(port, 'POST', '/v1/messages', messageBody(model), session);
       assert.equal(first.status, 200, `${name}: ${first.body}`);
@@ -819,7 +892,7 @@ test('Google AI Ultra plan rows reach the proxy and compact 40000 below their do
       assert.equal(second.status, 413, `${name}: the turn after usage passed ${trigger} gets the compaction signal: ${second.body}`);
       const { error } = JSON.parse(second.body);
       assert.equal(error.type, 'request_too_large', name);
-      assert.ok(error.message.startsWith(`Prompt is too long for the Google AI Ultra plan context window; compact and retry. (${trigger + 1} tokens > ${trigger} tokens)`), `${name}: ${error.message}`);
+      assert.ok(error.message.startsWith(`Prompt is too long for the ${label} context window; compact and retry. (${trigger + 1} tokens > ${trigger} tokens)`), `${name}: ${error.message}`);
       assert.equal(proxy.received.length, 1, `${name}: the refused turn is not forwarded`);
     });
   }

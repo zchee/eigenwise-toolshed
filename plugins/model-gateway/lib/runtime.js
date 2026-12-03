@@ -92,10 +92,13 @@ const VERTEX_WINDOW_EVIDENCE = Object.freeze([
   ]],
 ]);
 
-function vertexWindowPolicyRows() {
-  return Object.fromEntries(VERTEX_WINDOW_EVIDENCE.flatMap(([source, windows]) => windows.flatMap(([backendWindow, backendIds]) => backendIds
+// Policy rows for models only claude-code-proxy serves, from [source, [[window, ids]]] evidence.
+// idPrefix is the provider's model-id prefix when the evidence lists ids without it.
+function proxyWindowPolicyRows(backend, evidence, idPrefix = '') {
+  return Object.fromEntries(evidence.flatMap(([source, windows]) => windows.flatMap(([backendWindow, ids]) => ids
+    .map((id) => `${idPrefix}${id}`)
     .map((backendId) => [backendId, Object.freeze({
-      backend: 'vertex',
+      backend,
       transport: 'proxy',
       backendId,
       backendWindow,
@@ -106,37 +109,50 @@ function vertexWindowPolicyRows() {
     })]))));
 }
 
-// Gemini on a Google AI Ultra subscription, served only by claude-code-proxy's google-ai
-// provider through Cloud Code PA. Its fixed list carries the google-ai/ prefix because the bare
+function vertexWindowPolicyRows() {
+  return proxyWindowPolicyRows('vertex', VERTEX_WINDOW_EVIDENCE);
+}
+
+// Gemini on a Google AI Ultra subscription, served only by claude-code-proxy's antigravity
+// provider through Cloud Code PA. Its fixed list carries the antigravity/ prefix because the bare
 // Gemini ids route to Vertex AI. Google's model list gives every listed model 1048576 tokens, but
 // Google's Antigravity documentation gives Gemini 4 Neon up to 512K. The proxy passes Google's
 // refusal of a long prompt on as a plain 400 with Google's text, which becomes a 413 only when that
 // text is worded as the gateway expects, so the synthetic-413 sentry is the dependable compaction
 // trigger. A window set too low only compacts early and one set too high strands the session, so
 // the Neon rows take the smaller figure and read 512K as 512000, the smaller of its two readings.
-const GOOGLE_AI_ID_PREFIX = 'google-ai/';
-const GOOGLE_AI_WINDOW_EVIDENCE = Object.freeze([
-  ['Google\'s model list as claude-code-proxy dev fff079f 2026-11-29 docs/providers/google-ai.md quotes it', [
+const ANTIGRAVITY_ID_PREFIX = 'antigravity/';
+const ANTIGRAVITY_WINDOW_EVIDENCE = Object.freeze([
+  ['Google\'s model list as claude-code-proxy dev 33d6cad 2026-12-03 docs/providers/antigravity.md quotes it', [
     [1048576, ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-pro-orchestrator-carbon']],
   ]],
-  ['Google\'s Antigravity documentation ("up to 512K" for Gemini 4 Neon, read as 512000) as claude-code-proxy dev fff079f 2026-11-29 docs/providers/google-ai.md quotes it, below the 1048576 of Google\'s model list', [
+  ['Google\'s Antigravity documentation ("up to 512K" for Gemini 4 Neon, read as 512000) as claude-code-proxy dev 33d6cad 2026-12-03 docs/providers/antigravity.md quotes it, below the 1048576 of Google\'s model list', [
     [512000, ['gemini-4-neon', 'gemini-pro-orchestrator-neon']],
   ]],
 ]);
 
+function antigravityWindowPolicyRows() {
+  return proxyWindowPolicyRows('antigravity', ANTIGRAVITY_WINDOW_EVIDENCE, ANTIGRAVITY_ID_PREFIX);
+}
+
+// Gemini on a Gemini API key, served only by claude-code-proxy's google-ai provider through
+// Google's Interactions API and billed to the key's Google Cloud project. The prefix was the
+// Google AI Ultra plan's until the proxy renamed that provider to antigravity, so an id under it
+// now reaches a different backend with different billing. The proxy's page for this provider
+// documents no context window, so the rows take the models.dev figure for the Gemini API. How
+// Interactions words its refusal of a long prompt has not been observed, so the synthetic-413
+// sentry is the only compaction trigger these rows rely on. The proxy still forwards
+// google-ai/gemini-4-argon but no longer lists it (Google routes it to Carbon from 2026-12-15),
+// so it has no row.
+const GOOGLE_AI_ID_PREFIX = 'google-ai/';
+const GOOGLE_AI_WINDOW_EVIDENCE = Object.freeze([
+  ['models.dev google 2026-12-03', [
+    [1048576, ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']],
+  ]],
+]);
+
 function googleAiWindowPolicyRows() {
-  return Object.fromEntries(GOOGLE_AI_WINDOW_EVIDENCE.flatMap(([source, windows]) => windows.flatMap(([backendWindow, ids]) => ids
-    .map((id) => `${GOOGLE_AI_ID_PREFIX}${id}`)
-    .map((backendId) => [backendId, Object.freeze({
-      backend: 'google-ai',
-      transport: 'proxy',
-      backendId,
-      backendWindow,
-      measurement: `${source} (context ${backendWindow}); not a live probe`,
-      pickerAlias: `claude-${backendId}[1m]`,
-      advertisedWindow: Math.min(backendWindow, PICKER_ALIAS_CLIENT_WINDOW),
-      sentry: 'synthetic-413',
-    })]))));
+  return proxyWindowPolicyRows('google-ai', GOOGLE_AI_WINDOW_EVIDENCE, GOOGLE_AI_ID_PREFIX);
 }
 
 const MODEL_WINDOW_POLICY = Object.freeze({
@@ -260,6 +276,7 @@ const MODEL_WINDOW_POLICY = Object.freeze({
       sentry: 'synthetic-413',
     })])),
   ...vertexWindowPolicyRows(),
+  ...antigravityWindowPolicyRows(),
   ...googleAiWindowPolicyRows(),
   anthropic: Object.freeze({
     backend: 'anthropic',

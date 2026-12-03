@@ -466,41 +466,89 @@ test('Google AI Ultra plan rows carry the documented window, the smaller one for
   const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
   const proxyModels = require('../lib/proxy-models.js');
 
-  // Every model claude-code-proxy's google-ai provider lists at dev 7ed354a, which renamed the
-  // provider; the list itself dates from 111f808 and is copied from its models.rs (the provider's
-  // docs page last changed the window text at 4e63bcd). Google's model
-  // list gives each 1048576 tokens; Google's Antigravity documentation gives Gemini 4 Neon up to
-  // 512K, read as 512000, and the Neon orchestrator is built on Neon.
+  // Every model claude-code-proxy's antigravity provider lists at dev 33d6cad, copied from its
+  // models.rs. Dev 38881d9 renamed the provider from google-ai and left the list as it was.
+  // Google's model list gives each 1048576 tokens; Google's Antigravity documentation gives
+  // Gemini 4 Neon up to 512K, read as 512000, and the Neon orchestrator is built on Neon.
   const tests = {
-    'Gemini 4 Hydrogen': { backendId: 'google-ai/gemini-4-hydrogen', backendWindow: 1048576, advertised: 1000000 },
-    'Gemini 4 Carbon': { backendId: 'google-ai/gemini-4-carbon', backendWindow: 1048576, advertised: 1000000 },
-    'the Carbon orchestrator': { backendId: 'google-ai/gemini-pro-orchestrator-carbon', backendWindow: 1048576, advertised: 1000000 },
-    'Gemini 4 Neon, the Antigravity figure': { backendId: 'google-ai/gemini-4-neon', backendWindow: 512000, advertised: 512000 },
-    'the Neon orchestrator, the Antigravity figure': { backendId: 'google-ai/gemini-pro-orchestrator-neon', backendWindow: 512000, advertised: 512000 },
+    'Gemini 4 Hydrogen': { backendId: 'antigravity/gemini-4-hydrogen', backendWindow: 1048576, advertised: 1000000 },
+    'Gemini 4 Carbon': { backendId: 'antigravity/gemini-4-carbon', backendWindow: 1048576, advertised: 1000000 },
+    'the Carbon orchestrator': { backendId: 'antigravity/gemini-pro-orchestrator-carbon', backendWindow: 1048576, advertised: 1000000 },
+    'Gemini 4 Neon, the Antigravity figure': { backendId: 'antigravity/gemini-4-neon', backendWindow: 512000, advertised: 512000 },
+    'the Neon orchestrator, the Antigravity figure': { backendId: 'antigravity/gemini-pro-orchestrator-neon', backendWindow: 512000, advertised: 512000 },
   };
   for (const [name, { backendId, backendWindow, advertised }] of Object.entries(tests)) {
     const policy = resolveGatewayModelPolicy(`claude-${backendId}[1m]`);
-    assert.equal(policy.backend, 'google-ai', name);
+    assert.equal(policy.backend, 'antigravity', name);
     assert.equal(policy.transport, 'proxy', `${name}: only claude-code-proxy serves the plan`);
     assert.equal(policy.backendId, backendId, name);
     assert.equal(policy.backendWindow, backendWindow, name);
     assert.equal(policy.sentry, 'synthetic-413', name);
-    assert.match(policy.measurement, /\b2026-11-29\b.*; not a live probe$/, `${name}: the row names its dated source`);
+    assert.match(policy.measurement, /\b2026-12-03 docs\/providers\/antigravity\.md\b.*; not a live probe$/, `${name}: the row names its dated source`);
     assert.equal(gatewayClientModelId(backendId), `claude-${backendId}[1m]`, `${name}: a window above 200k takes the [1m] alias`);
-    assert.equal(gatewayModel(backendId, 'google-ai').max_input_tokens, advertised, `${name}: never advertised above the [1m] client window`);
+    assert.equal(gatewayModel(backendId, 'antigravity').max_input_tokens, advertised, `${name}: never advertised above the [1m] client window`);
     assert.equal(effectiveSentryPolicy(policy).compactTrigger, backendWindow - 40000, `${name}: the sentry keeps one turn of headroom`);
   }
-  const planRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'google-ai');
+  const planRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'antigravity');
   assert.deepEqual(planRows.map((policy) => policy.backendId).sort(), Object.values(tests).map(({ backendId }) => backendId).sort());
   // The bare Gemini ids stay Vertex AI rows with Vertex AI's own window.
   assert.equal(MODEL_WINDOW_POLICY['gemini-4-neon'].backend, 'vertex');
   assert.equal(MODEL_WINDOW_POLICY['gemini-4-neon'].backendWindow, 1048576);
   // No context-window setting covers the plan, so a saved Codex or Grok cap never shrinks its rows.
-  assert.equal(contextWindowCap('google-ai', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
+  assert.equal(contextWindowCap('antigravity', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
 
   // The proxy also accepts Google's own id for the Carbon orchestrator and any other prefixed id,
   // but lists neither, so they have no row: listed, they are unmeasured 200k rows with no sentry.
-  const unlisted = ['google-ai/gemini-pro-orchestrator', 'google-ai/gemini-9-xenon'];
+  const unlisted = ['antigravity/gemini-pro-orchestrator', 'antigravity/gemini-9-xenon'];
+  for (const backendId of unlisted) assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, backendId), false, backendId);
+  const previous = proxyModels.proxyModelRoutes();
+  t.after(() => proxyModels.setProxyModelRoutes(previous));
+  proxyModels.setProxyModelRoutes(unlisted.map((id) => ({ id, provider: 'antigravity' })));
+  for (const backendId of unlisted) {
+    const policy = resolveGatewayModelPolicy(`claude-${backendId}`);
+    assert.equal(policy.backend, 'antigravity', backendId);
+    assert.equal(policy.transport, 'proxy', backendId);
+    assert.equal(policy.sentry, 'none', backendId);
+    assert.equal(gatewayModel(backendId, 'antigravity').max_input_tokens, 200000, backendId);
+  }
+});
+
+test('Gemini API rows carry the catalog window, and the google-ai prefix no longer means the plan', (t) => {
+  const { effectiveSentryPolicy, gatewayModel } = require(WORKER);
+  const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
+  const proxyModels = require('../lib/proxy-models.js');
+
+  // Every model claude-code-proxy's google-ai provider lists at dev 33d6cad, copied from its
+  // models.rs. The provider's page documents no context window; models.dev gives the Gemini API's
+  // Gemini 4 models 1048576 tokens each, Neon included.
+  const tests = {
+    'Gemini 4 Carbon': 'google-ai/gemini-4-carbon',
+    'Gemini 4 Hydrogen': 'google-ai/gemini-4-hydrogen',
+    'Gemini 4 Neon': 'google-ai/gemini-4-neon',
+  };
+  for (const [name, backendId] of Object.entries(tests)) {
+    const policy = resolveGatewayModelPolicy(`claude-${backendId}[1m]`);
+    assert.equal(policy.backend, 'google-ai', name);
+    assert.equal(policy.transport, 'proxy', `${name}: only claude-code-proxy serves the Gemini API`);
+    assert.equal(policy.backendId, backendId, name);
+    assert.equal(policy.backendWindow, 1048576, name);
+    assert.equal(policy.sentry, 'synthetic-413', name);
+    assert.match(policy.measurement, /^models\.dev google 2026-12-03 .*; not a live probe$/, `${name}: the row names its dated source`);
+    assert.equal(gatewayClientModelId(backendId), `claude-${backendId}[1m]`, `${name}: a window above 200k takes the [1m] alias`);
+    assert.equal(gatewayModel(backendId, 'google-ai').max_input_tokens, 1000000, `${name}: never advertised above the [1m] client window`);
+    assert.equal(effectiveSentryPolicy(policy).compactTrigger, 1008576, `${name}: the sentry keeps one turn of headroom`);
+  }
+  const apiRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'google-ai');
+  assert.deepEqual(apiRows.map((policy) => policy.backendId).sort(), Object.values(tests).sort());
+  // The prefix was the Google AI Ultra plan's. Its Neon window stayed with the plan's provider.
+  assert.equal(MODEL_WINDOW_POLICY['antigravity/gemini-4-neon'].backendWindow, 512000);
+  // No context-window setting covers the Gemini API either.
+  assert.equal(contextWindowCap('google-ai', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
+
+  // The plan's orchestrators did not move to the Gemini API with the prefix, and the proxy no
+  // longer lists the deprecated Argon, so none has a row: a listing from a proxy built before the
+  // rename gives them unmeasured 200k rows with no sentry.
+  const unlisted = ['google-ai/gemini-pro-orchestrator-carbon', 'google-ai/gemini-pro-orchestrator-neon', 'google-ai/gemini-4-argon'];
   for (const backendId of unlisted) assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, backendId), false, backendId);
   const previous = proxyModels.proxyModelRoutes();
   t.after(() => proxyModels.setProxyModelRoutes(previous));

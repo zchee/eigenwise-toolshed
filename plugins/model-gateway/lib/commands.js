@@ -1672,12 +1672,22 @@ function getGrokReadiness({ readAuth = grokBackend.readGrokAuth } = {}) {
 // 2 whatever the token attempt returned, so that answer is given here without starting a process.
 // The sources and the blank rule mirror claude-code-proxy's config::resolve_vertex_config.
 //
-// The Google AI Ultra plan's status reads only the stored sign-in and does not contact Google. It
-// exits 2, as every provider's status does on an error other than "Not authenticated", when the
-// stored sign-in cannot be used (issued to another OAuth client than the one in use, an older
-// DPoP-bound sign-in, or an unreadable credential store) or a googleAi setting is invalid. Each
-// is fixed by a new login or a setting, not by waiting, so that exit is its own config-invalid state.
-const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'google-ai']);
+// The Google AI Ultra plan's status (the proxy's antigravity provider) reads only the stored
+// sign-in and does not contact Google. It exits 2, as every provider's status does on an error
+// other than "Not authenticated", when the stored sign-in cannot be used (issued to another OAuth
+// client than the one in use, an older DPoP-bound sign-in, or an unreadable credential store) or an
+// antigravity setting is invalid. Each is fixed by a new login or a setting, not by waiting, so
+// that exit is its own config-invalid state.
+//
+// The Gemini API (the proxy's google-ai provider) has no sign-in: the proxy reads an API key from
+// its environment or config.json, and its status contacts nobody. It never exits 1. It exits 2
+// both when no key is set and when a googleAi setting is invalid, and only the first prints the
+// settings it resolved, so the "API key configured: false" line tells a missing key from a setting
+// to correct.
+const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'antigravity', 'google-ai']);
+const GEMINI_API_KEY_MISSING_RE = /^API key configured: false$/m;
+// Providers whose credential is an API key the proxy reads, not a sign-in it stores.
+const PROVIDERS_WITH_API_KEY = new Set(['opencode', 'google-ai']);
 
 function vertexProjectIsSet(env, configDirectory) {
   const isSet = (value) => typeof value === 'string' && value.trim() !== '';
@@ -1697,7 +1707,9 @@ function proxyProviderAuthState(provider, { run = spawnSync, env = process.env, 
   const result = run(PROXY_BIN, [provider, 'auth', 'status'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
   if (result.status === 0) return 'ready';
   if (result.status === 1) return 'auth-missing';
-  return PROVIDERS_WITH_CONFIG_EXIT.has(provider) && result.status === 2 ? 'config-invalid' : 'auth-unknown';
+  if (result.status !== 2 || !PROVIDERS_WITH_CONFIG_EXIT.has(provider)) return 'auth-unknown';
+  const keyMissing = provider === 'google-ai' && typeof result.stdout === 'string' && GEMINI_API_KEY_MISSING_RE.test(result.stdout);
+  return keyMissing ? 'auth-missing' : 'config-invalid';
 }
 
 // The local provider has no sign-in and the proxy no `local` CLI group: its readiness is whether the
@@ -1792,16 +1804,18 @@ function proxyProviderReason(state, provider, label, env = process.env) {
   return own ? own(env) : PROXY_PROVIDER_READINESS_REASONS[state]?.(provider, label);
 }
 
-// Providers the proxy signs in to itself take `<provider> auth login`; these two do not.
+// Providers the proxy signs in to itself take `<provider> auth login`; these three do not.
 const PROXY_PROVIDER_CREDENTIAL_FIXES = {
   opencode: () => `OpenCode Go needs an API key: set CCP_OPENCODE_API_KEY or OPENCODE_API_KEY where the gateway starts, or opencode.apiKey in ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+  'google-ai': () => `The Gemini API needs an API key: set CCP_GOOGLE_AI_API_KEY or GEMINI_API_KEY where the gateway starts (the proxy inherits the gateway's environment), or googleAi.apiKey in ${path.join(proxyConfigDirectory(), 'config.json')}; GOOGLE_API_KEY is not read. The proxy reads the key when it starts, so restart the gateway afterwards: ${localServerRestartHint()}. \`"${PROXY_BIN}" google-ai auth status\` shows which source is used; \`google-ai auth login\` only prints these instructions.`,
   vertex: () => `claude-code-proxy got no Google access token for Vertex AI: Application Default Credentials are missing or expired, or Google could not be reached. Run \`gcloud auth application-default login\`, or set GOOGLE_APPLICATION_CREDENTIALS to a credentials file where the gateway starts; \`"${PROXY_BIN}" vertex auth status\` prints the reason.`,
 };
 
 // What each provider's config-invalid state asks the user to change.
 const PROXY_PROVIDER_CONFIG_FIXES = {
   vertex: (label) => `claude-code-proxy reports a missing or invalid ${label} setting, most often an unset Google Cloud project: set vertex.project in ${path.join(proxyConfigDirectory(), 'config.json')}, or CCP_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT where the gateway starts. Run \`"${PROXY_BIN}" vertex auth status\` to see which setting.`,
-  'google-ai': (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" google-ai auth status\` to see which: sign in again with \`"${PROXY_BIN}" google-ai auth login\`, or correct CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_BASE_URL or CCP_GOOGLE_AI_USER_AGENT where the gateway starts, or the googleAi section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+  antigravity: (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" antigravity auth status\` to see which: sign in again with \`"${PROXY_BIN}" antigravity auth login\`, or correct CCP_ANTIGRAVITY_CLIENT_ID, CCP_ANTIGRAVITY_CLIENT_SECRET, CCP_ANTIGRAVITY_BASE_URL or CCP_ANTIGRAVITY_USER_AGENT where the gateway starts, or the antigravity section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+  'google-ai': (label) => `claude-code-proxy reports an invalid ${label} setting. Run \`"${PROXY_BIN}" google-ai auth status\` to see which one, then correct the CCP_GOOGLE_AI_* variable where the gateway starts, or the googleAi section of ${path.join(proxyConfigDirectory(), 'config.json')}. The proxy rejects the client ID, client secret and user agent settings (CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_USER_AGENT, googleAi.clientId, googleAi.clientSecret, googleAi.userAgent) and a Cloud Code PA base URL: they belonged to the Google AI Ultra plan provider, now named antigravity, so move them to CCP_ANTIGRAVITY_* or the antigravity section.`,
 };
 
 const PROXY_PROVIDER_READINESS_REASONS = {
@@ -1821,7 +1835,8 @@ function proxyProviderCredentialCheck(provider) {
   if (provider === 'opencode') return 'API key presence';
   if (provider === LOCAL_PROVIDER) return 'llama-server reachability';
   if (provider === LMSTUDIO_PROVIDER) return 'LM Studio server reachability';
-  if (provider === 'google-ai') return 'a stored sign-in for the OAuth client in use';
+  if (provider === 'antigravity') return 'a stored sign-in for the OAuth client in use';
+  if (provider === 'google-ai') return 'API key presence and Gemini API settings';
   return provider === 'vertex' ? 'Google credentials and Vertex settings' : 'authentication';
 }
 
@@ -1856,7 +1871,7 @@ function describeProxyProviderAuth(provider, state, env = process.env) {
   if (state === 'ready') {
     if (provider === LOCAL_PROVIDER) return describeLocalServer();
     if (provider === LMSTUDIO_PROVIDER) return describeLmStudioServer();
-    return provider === 'opencode' ? 'API key present' : 'authenticated';
+    return PROVIDERS_WITH_API_KEY.has(provider) ? 'API key present' : 'authenticated';
   }
   const reason = proxyProviderReason(state, provider, providerLabel(provider), env);
   if (state === 'backend-down') return `NOT RUNNING (${reason})`;

@@ -673,17 +673,27 @@ function discoveryCacheIsCurrent(existing, models, force) {
   return !force && existing && sameGatewayDiscoveryModels(existing.models, models);
 }
 
+// `baseUrl` is the wiring the caller resolved from its own environment and working directory. The
+// shim worker starts in the home directory and a hook can run in a project no settings file wires,
+// so that answer can be "none" while sessions wired another way go on listing /model rows from the
+// cache. Claude Code reads the cache only when its baseUrl equals the session's ANTHROPIC_BASE_URL,
+// so a cache already carrying this gateway's URL belongs to the gateway and is kept current
+// whatever the caller resolved; otherwise retired rows stay selectable until a command happens to
+// run where the wiring is visible. A caller that sees no wiring still creates no cache and never
+// replaces one written for another base URL.
 function syncGatewayDiscoveryCache({ models, baseUrl = DEFAULT_BASE_URL, cachePath = GATEWAY_MODELS_CACHE, now = Date.now, force = false } = {}) {
   if (baseUrl === COMPAT_BASE_URL) return { state: 'skipped', reason: 'rc-compatibility', cachePath, modelCount: 0 };
-  if (baseUrl !== DEFAULT_BASE_URL) return { state: 'skipped', reason: 'gateway-not-wired', cachePath, modelCount: 0 };
+  const existing = readGatewayDiscoveryCache(cachePath);
+  if (baseUrl !== DEFAULT_BASE_URL && existing?.baseUrl !== DEFAULT_BASE_URL) {
+    return { state: 'skipped', reason: 'gateway-not-wired', cachePath, modelCount: 0 };
+  }
 
   const gatewayModels = gatewayDiscoveryModels(models);
-  const existing = readGatewayDiscoveryCache(cachePath);
   if (discoveryCacheIsCurrent(existing, gatewayModels, force)) {
     return { state: 'unchanged', cachePath, modelCount: gatewayModels.length };
   }
 
-  const cache = { baseUrl, fetchedAt: now(), models: gatewayModels };
+  const cache = { baseUrl: DEFAULT_BASE_URL, fetchedAt: now(), models: gatewayModels };
   fs.mkdirSync(path.dirname(cachePath), { recursive: true });
   writeFileAtomically(cachePath, JSON.stringify(cache, null, 2) + '\n', { mode: 0o600 });
   try { fs.chmodSync(cachePath, 0o600); } catch {}

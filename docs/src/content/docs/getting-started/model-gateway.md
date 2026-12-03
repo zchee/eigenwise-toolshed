@@ -66,6 +66,10 @@ new rows appear after a full Claude Code restart. `/reload-plugins` does not rel
 The cache is written only from a model list the proxy actually answered. While the proxy is unreachable,
 for example in the moment after the gateway starts, the gateway serves a short built-in list, keeps the
 previous cache, and `status` reports `fallback catalog (proxy unreachable)`.
+Once the cache exists for the gateway's address, the gateway keeps it current from whichever directory it
+was started in. Claude Code reads the cache when a session starts, so after the proxy renames or drops a
+model an open session still offers the old row; picking it ends in `Switched to <model> because <row> is
+not available`, and restarting that session brings the current rows.
 
 Updating Toolshed never wires a project. Only `setup` or `env --write-project` run inside a project wires it.
 

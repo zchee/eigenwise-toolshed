@@ -100,7 +100,14 @@ agreeing, cannot change `process.env`, and needs a restart to affect a new sessi
 Discovery needs Claude Code v2.1.129+; `models` shows exactly what the shim advertises. Claude Code
 only refetches gateway discovery when it has an API-key credential. OAuth subscriptions do not give it
 one, so Model Gateway writes Claude Code's discovery cache whenever its advertised list changes, but
-only from a list the proxy answered. While the proxy is unreachable the shim serves `models.json` or its
+only from a list the proxy answered. The shim and the CLI create the cache only where they can see the
+gateway wired (their own environment, the settings of the directory they run in, or the user-level
+`~/.claude/settings.json`). Once a cache
+carrying the gateway's base URL exists they keep it current from any directory, because Claude Code
+reads the cache only when that base URL equals the session's `ANTHROPIC_BASE_URL`; a cache written for
+another base URL is never replaced by a caller that sees no wiring. A session reads the cache when it
+starts, so a row the proxy renamed or dropped stays in an open session's `/model` until that session
+restarts. While the proxy is unreachable the shim serves `models.json` or its
 built-in list, keeps the previous cache, retries the proxy on its next refresh tick, and `status` says
 `fallback catalog (proxy unreachable)`. `setup --preserve-wiring` (what the Toolshed updater runs) never
 wires the directory it runs from.
@@ -403,6 +410,15 @@ agree).
   disables discovery), or RC-compatibility is active. Claude Code only refetches discovery with an
   API-key credential, so OAuth users rely on Model Gateway's cache write. Run `doctor` to check the
   cache, then restart Claude Code after it updates; `/reload-plugins` does not reload picker rows.
+- **`Switched to <model> because <row> is not available` after picking a `From gateway` row**: the
+  row names an id the proxy no longer lists, such as a renamed provider prefix (`claude-google-ai/*`
+  became `claude-gemini/*`) or a dropped model. No proxy route matched, so the gateway sent the id to
+  Anthropic, Anthropic answered that the model does not exist, and Claude Code moved to its fallback
+  model; `request-routes.jsonl` shows the request with `"backend":"anthropic"`. Run `doctor`. If it
+  prints `discovery cache: ...; stale`, the cache still holds the old rows: run `catalog --refresh`
+  from a wired project. If it prints `matches live list`, that session read the cache before it was
+  rewritten. In both cases restart that Claude Code session and pick the current row; no alias maps
+  a retired id to its replacement, because a prefix can change which account is billed.
 - **Thinking/reasoning**: the Codex backend doesn't return thinking blocks into Claude Code's
   UI; that's an upstream limitation, not a bug here.
 - **Permission mode flips to "accept edits on" during Codex sessions**: caused by GPT models

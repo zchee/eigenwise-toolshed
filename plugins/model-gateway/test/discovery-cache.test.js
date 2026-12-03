@@ -79,9 +79,10 @@ function installProxyStub(home) {
   return proxyBinary;
 }
 
+// A null base URL leaves ANTHROPIC_BASE_URL out, so the processes see no wiring at all.
 function discoveryEnvironment(testContext, baseUrl, shimPort, workerPort, proxyPort) {
   return gatewayTestEnvironment(testContext, {
-    ANTHROPIC_BASE_URL: baseUrl,
+    ...(baseUrl ? { ANTHROPIC_BASE_URL: baseUrl } : {}),
     CODEX_GATEWAY_REQUEST_LOG: '0',
   }, {
     CODEX_GATEWAY_PORT: String(shimPort),
@@ -163,6 +164,72 @@ test('does not touch the discovery cache in RC-compatibility mode', () => {
   assert.equal(fs.readFileSync(file, 'utf8'), 'keep-this-cache');
 });
 
+// The shim worker starts in the home directory and a hook can run in a project no settings file
+// wires, while sessions wired another way go on listing /model rows from the cache. Claude Code
+// reads the cache only when its baseUrl equals the session's ANTHROPIC_BASE_URL, so a cache that
+// carries this gateway's URL is the gateway's to keep current.
+test('keeps a cache written for this gateway current when the caller sees no wiring', () => {
+  const file = cachePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({
+    baseUrl: runtime.DEFAULT_BASE_URL,
+    fetchedAt: 100,
+    models: [{ id: 'claude-google-ai/gemini-4-neon[1m]', display_name: 'google-ai/gemini-4-neon (Gemini API)' }],
+  }));
+
+  const result = runtime.syncGatewayDiscoveryCache({ baseUrl: null, cachePath: file, models: shimModels(), now: () => 200 });
+
+  assert.deepEqual(result, { state: 'wrote', cachePath: file, modelCount: 2 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+    // Claude Code's cache schema requires a string here and drops the whole file otherwise.
+    baseUrl: runtime.DEFAULT_BASE_URL,
+    fetchedAt: 200,
+    models: [
+      { id: 'claude-gpt-6-astra[1m]', display_name: 'GPT-6 Astra (Codex)' },
+      { id: 'anthropic-custom', display_name: 'Anthropic Custom' },
+    ],
+  });
+});
+
+test('a caller that sees no wiring neither creates a cache nor replaces one that is not this gateway\'s', () => {
+  const otherGatewayCache = JSON.stringify({
+    baseUrl: 'http://other-gateway.example',
+    fetchedAt: 1,
+    models: [{ id: 'claude-other-model', display_name: 'Another gateway\'s row' }],
+  });
+  const cases = {
+    'no cache file': { original: null, callerBaseUrl: null },
+    'a cache another gateway wrote': { original: otherGatewayCache, callerBaseUrl: null },
+    'a file that is not a cache': { original: 'keep-this-cache', callerBaseUrl: null },
+    'another gateway\'s cache, from a caller wired to that gateway': { original: otherGatewayCache, callerBaseUrl: 'http://other-gateway.example' },
+  };
+  for (const [name, { original, callerBaseUrl }] of Object.entries(cases)) {
+    const file = cachePath();
+    if (original !== null) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, original);
+    }
+
+    const result = runtime.syncGatewayDiscoveryCache({ baseUrl: callerBaseUrl, cachePath: file, models: shimModels() });
+
+    assert.deepEqual(result, { state: 'skipped', reason: 'gateway-not-wired', cachePath: file, modelCount: 0 }, name);
+    if (original === null) assert.equal(fs.existsSync(file), false, name);
+    else assert.equal(fs.readFileSync(file, 'utf8'), original, name);
+  }
+});
+
+test('RC-compatibility mode leaves even this gateway\'s own cache alone', () => {
+  const file = cachePath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const original = JSON.stringify({ baseUrl: runtime.DEFAULT_BASE_URL, fetchedAt: 1, models: [{ id: 'claude-retired-row' }] });
+  fs.writeFileSync(file, original);
+
+  const result = runtime.syncGatewayDiscoveryCache({ baseUrl: runtime.COMPAT_BASE_URL, cachePath: file, models: shimModels() });
+
+  assert.deepEqual(result, { state: 'skipped', reason: 'rc-compatibility', cachePath: file, modelCount: 0 });
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+});
+
 test('uses CLAUDE_CONFIG_DIR for the discovery cache', (testContext) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'model-gateway-discovery-config-home-'));
   const configDirectory = path.join(home, 'custom-claude-config');
@@ -221,6 +288,70 @@ test('refreshModels writes the configured gateway discovery cache', async (testC
     { id: 'claude-grok-4.6[1m]', display_name: 'Grok 4.6' },
     { id: 'claude-grok-4.5[1m]', display_name: 'Grok 4.5' },
   ]);
+});
+
+// A provider renamed in claude-code-proxy (google-ai became gemini) left /model offering rows the
+// proxy no longer served: the shim had been started from a directory nothing wired, so it judged
+// the gateway unwired and never rewrote the cache that sessions wired elsewhere kept reading.
+test('a shim that sees no wiring still refreshes the cache sessions wired to it read', async (testContext) => {
+  const proxy = http.createServer((request, response) => {
+    if (request.url !== '/v1/models') return response.end();
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: [{ id: 'gpt-6-astra' }] }));
+  });
+  const proxyPort = await listen(proxy);
+  testContext.after(() => new Promise((resolve) => proxy.close(resolve)));
+  const shimPort = await freePort();
+  const workerPort = await freePort();
+  const baseUrl = `http://127.0.0.1:${shimPort}`;
+  const environment = discoveryEnvironment(testContext, null, shimPort, workerPort, proxyPort);
+  assert.equal('ANTHROPIC_BASE_URL' in environment, false, 'the fixture must not wire the shim through its environment');
+  const cache = path.join(environment.CLAUDE_CONFIG_DIR, 'cache', 'gateway-models.json');
+  const retiredRow = { id: 'claude-google-ai/gemini-4-neon[1m]', display_name: 'google-ai/gemini-4-neon (Gemini API)' };
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.writeFileSync(cache, JSON.stringify({ baseUrl, fetchedAt: 1, models: [retiredRow] }));
+
+  const overrides = discoveryProcessOverrides(shimPort, workerPort, proxyPort);
+  await startGateway(testContext, 'serve-shim', environment, { isolatedOverrides: overrides });
+  const readCache = () => JSON.parse(fs.readFileSync(cache, 'utf8'));
+  await waitUntil(() => !readCache().models.some((model) => model.id === retiredRow.id), `the shim left the retired row in the discovery cache: ${fs.readFileSync(cache, 'utf8')}`);
+
+  const discoveryCache = readCache();
+  assert.equal(discoveryCache.baseUrl, baseUrl);
+  assert.deepEqual(discoveryCache.models, [
+    { id: 'claude-gpt-6-astra[1m]', display_name: 'GPT-6-astra (Codex)' },
+    { id: 'claude-grok-4.7[1m]', display_name: 'Grok 4.7' },
+    { id: 'claude-grok-4.6[1m]', display_name: 'Grok 4.6' },
+    { id: 'claude-grok-4.5[1m]', display_name: 'Grok 4.5' },
+  ]);
+  // doctor runs from the same unwired directory and must not call the refreshed cache stale.
+  const doctor = await runGatewayCommand(testContext, 'doctor', environment, overrides);
+  assert.match(doctor.stdout, /^discovery cache: .*, 4 models; matches live list$/m);
+  assert.doesNotMatch(doctor.stdout, /cannot refresh this cache/);
+});
+
+test('a shim that sees no wiring writes no discovery cache of its own', async (testContext) => {
+  const proxy = http.createServer((request, response) => {
+    if (request.url !== '/v1/models') return response.end();
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ data: [{ id: 'gpt-6-astra' }] }));
+  });
+  const proxyPort = await listen(proxy);
+  testContext.after(() => new Promise((resolve) => proxy.close(resolve)));
+  const shimPort = await freePort();
+  const workerPort = await freePort();
+  const baseUrl = `http://127.0.0.1:${shimPort}`;
+  const environment = { ...discoveryEnvironment(testContext, null, shimPort, workerPort, proxyPort), CODEX_GATEWAY_MODELS_REFRESH_MS: '150' };
+  const cache = path.join(environment.CLAUDE_CONFIG_DIR, 'cache', 'gateway-models.json');
+
+  await startGateway(testContext, 'serve-shim', environment, {
+    isolatedOverrides: discoveryProcessOverrides(shimPort, workerPort, proxyPort),
+  });
+  await waitUntil(async () => (await getJson(`${baseUrl}/healthz`)).catalog === 'proxy', 'the shim never listed the proxy\'s models');
+  // Two more refresh ticks, each of which would have written the cache.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  assert.equal(fs.existsSync(cache), false, 'an unwired shim must not create a discovery cache');
 });
 
 function getJson(url) {

@@ -53,6 +53,10 @@ new rows appear after a full Claude Code restart. `/reload-plugins` does not rel
 The cache is written only from a model list the proxy actually answered. While the proxy is unreachable
 the shim serves a short built-in list, keeps the previous cache, and `status` reports
 `fallback catalog (proxy unreachable)`.
+Once the cache exists for the gateway's address, the gateway keeps it current from whichever directory it
+was started in. Claude Code reads the cache when a session starts, so after the proxy renames or drops a
+model an open session still offers the old row; picking it ends in `Switched to <model> because <row> is
+not available`, and restarting that session brings the current rows.
 
 - `lib/runtime.js`'s `MODEL_WINDOW_POLICY` is the authority for every gateway picker row. GPT-5.6 Sol, Terra, Luna, and GPT-6 Astra were measured at 920,012 accepted and 935,012 refused on 2026-09-05, and GPT-6.1 Sol measured the same on 2026-09-30, so the gateway advertises 920k. GPT-6.1 Sol is the default Codex model; GPT-6 Astra is reserved for frontier or high-stakes tickets. Other Codex proxy rows use the table's explicit unmeasured 920k default until measured.
 - A gateway row above Claude Code's 200k unknown-model window gets a `[1m]` picker alias. That alias gives Claude Code a 1M client window, but a lower explicit `autoCompactWindow` still wins. An `autoCompactWindow` is one number for the whole session, so it caps Claude rows too; the Codex cost cap lives in `context-window` instead. The alias is removed before forwarding to Codex or Grok, and it does not promise a 1M backend input limit. Use `/context` to inspect the selected model and effective cap.

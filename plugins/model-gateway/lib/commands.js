@@ -2036,7 +2036,9 @@ async function reportGatewayDiscoveryCache() {
   const cachedModels = gatewayDiscoveryModels(cache?.models);
   let liveModels = null;
   try { liveModels = gatewayDiscoveryModels(await fetchShimModels()); } catch {}
-  const expectedBaseUrl = discoveryCacheBaseUrl();
+  // Run where nothing names the gateway, the only cache there is to assess is the gateway's own,
+  // which syncGatewayDiscoveryCache keeps current from any directory.
+  const expectedBaseUrl = discoveryCacheBaseUrl() ?? DEFAULT_BASE_URL;
   const matchesLiveList = liveModels && cache?.baseUrl === expectedBaseUrl
     && sameGatewayDiscoveryModels(cache.models, liveModels);
   const state = liveModels ? (matchesLiveList ? 'matches live list' : 'stale') : 'live list unavailable';

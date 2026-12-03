@@ -14,9 +14,10 @@ const { gatewayTestEnvironment, startGateway } = require('./support.js');
 // too: a Gemini model under its bare id and again as vertex/<id>, partner models as
 // vertex/<publisher>/<id>, and a deployed endpoint from the proxy's own config.json. A Gemini 4
 // model also has a -fast name, bare and under vertex/, which asks Vertex AI for Priority PayGo.
-// The google-ai rows are the dev branch's whole list for the Gemini API, and the antigravity rows
+// The gemini rows are the dev branch's whole list for the Gemini API, and the antigravity rows
 // its whole fixed list for the Google AI Ultra plan; each carries its provider's prefix because the
-// bare Gemini ids belong to Vertex AI. The plan's provider was called google-ai until dev 38881d9.
+// bare Gemini ids belong to Vertex AI. The plan's provider was called google-ai until dev 38881d9,
+// and the Gemini API's from then until dev b56c62e.
 const PROXY_LISTING = [
   ['claude-opus-5-5', 'codex'],
   ['haiku', 'codex'],
@@ -43,9 +44,9 @@ const PROXY_LISTING = [
   ['vertex/gemini-4-argon', 'vertex'],
   ['vertex/gemini-4-carbon-fast', 'vertex'],
   ['vertex/mistralai/codestral-2', 'vertex'],
-  ['google-ai/gemini-4-carbon', 'google-ai'],
-  ['google-ai/gemini-4-hydrogen', 'google-ai'],
-  ['google-ai/gemini-4-neon', 'google-ai'],
+  ['gemini/gemini-4-carbon', 'gemini'],
+  ['gemini/gemini-4-hydrogen', 'gemini'],
+  ['gemini/gemini-4-neon', 'gemini'],
   ['antigravity/gemini-4-carbon', 'antigravity'],
   ['antigravity/gemini-4-hydrogen', 'antigravity'],
   ['antigravity/gemini-4-neon', 'antigravity'],
@@ -186,9 +187,10 @@ test('the shim advertises every proxy provider row and none of its Claude aliase
     { id: 'claude-vertex/mistralai/codestral-2', display_name: 'vertex/mistralai/codestral-2 (Vertex AI)', type: 'model', max_input_tokens: 200000 },
     // The same three Gemini 4 models on a Gemini API key and on the Google AI Ultra plan are
     // different rows: the prefix names who serves and bills the request.
-    { id: 'claude-google-ai/gemini-4-carbon[1m]', display_name: 'google-ai/gemini-4-carbon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
-    { id: 'claude-google-ai/gemini-4-hydrogen[1m]', display_name: 'google-ai/gemini-4-hydrogen (Gemini API)', type: 'model', max_input_tokens: 1000000 },
-    { id: 'claude-google-ai/gemini-4-neon[1m]', display_name: 'google-ai/gemini-4-neon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    // The gemini/ prefix is the provider's, so these are not the bare Vertex AI Gemini rows above.
+    { id: 'claude-gemini/gemini-4-carbon[1m]', display_name: 'gemini/gemini-4-carbon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-gemini/gemini-4-hydrogen[1m]', display_name: 'gemini/gemini-4-hydrogen (Gemini API)', type: 'model', max_input_tokens: 1000000 },
+    { id: 'claude-gemini/gemini-4-neon[1m]', display_name: 'gemini/gemini-4-neon (Gemini API)', type: 'model', max_input_tokens: 1000000 },
     { id: 'claude-antigravity/gemini-4-carbon[1m]', display_name: 'antigravity/gemini-4-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
     { id: 'claude-antigravity/gemini-4-hydrogen[1m]', display_name: 'antigravity/gemini-4-hydrogen (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
     // Google's Antigravity documentation gives Gemini 4 Neon up to 512K, below Google's model list.
@@ -383,7 +385,7 @@ test('a non-Codex context overflow is normalized so Claude Code compacts', async
 test('Gemini\'s own over-length refusal from a proxy provider becomes the 413 that makes Claude Code compact', async (t) => {
   // Gemini words an over-long prompt this way, and the proxy's vertex and antigravity providers
   // pass it on as a 400 invalid_request_error with Google's text. How the Interactions API behind
-  // the google-ai provider words it has not been observed, so that provider is not a case here.
+  // the gemini provider words it has not been observed, so that provider is not a case here.
   const geminiOverflow = 'The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).';
   const tests = {
     'Google AI Ultra plan': 'claude-antigravity/gemini-4-carbon[1m]',
@@ -425,13 +427,15 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
   t.after(() => fs.rmSync(configDirectory, { recursive: true, force: true }));
   const calls = [];
   const exitWith = (status, stdout) => (bin, args) => { calls.push(args); return { status, stdout }; };
-  // What `claude-code-proxy google-ai auth status` printed at dev 33d6cad, with an empty config
-  // directory: every failure exits 2, and only a missing key prints the settings it resolved.
+  // What `claude-code-proxy gemini auth status` printed at dev 8f4c2a0, with an empty config
+  // directory: every failure exits 2, and only a missing key prints the settings it resolved. A key
+  // left in CCP_GOOGLE_AI_API_KEY, the variable of builds before the rename, is not read, so that
+  // case prints the missing-key text too.
   const geminiApiStatus = {
-    keyConfigured: 'API key configured: true\nSource: CCP_GOOGLE_AI_API_KEY\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\n',
-    keyMissing: 'API key configured: false\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\nGemini API key is not configured. Set CCP_GOOGLE_AI_API_KEY, GEMINI_API_KEY, or googleAi.apiKey in config.json. GOOGLE_API_KEY is not read.\n',
-    renamedProviderSetting: 'CCP_GOOGLE_AI_CLIENT_ID belonged to the Google AI Ultra plan provider, now named antigravity. Use CCP_ANTIGRAVITY_CLIENT_ID for Antigravity. Gemini API uses an API key. Set CCP_GOOGLE_AI_API_KEY, GEMINI_API_KEY, or googleAi.apiKey in config.json. GOOGLE_API_KEY is not read.\n',
-    invalidSetting: 'Invalid Gemini API setting CCP_GOOGLE_AI_API_VERSION: must be v1 or v1beta\n',
+    keyConfigured: 'API key configured: true\nSource: CCP_GEMINI_API_KEY\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\n',
+    keyMissing: 'API key configured: false\nBase URL: https://generativelanguage.googleapis.com/\nAPI version: v1beta\nGemini API key is not configured. Set CCP_GEMINI_API_KEY, GEMINI_API_KEY, or gemini.apiKey in config.json. GOOGLE_API_KEY is not read.\n',
+    cloudCodePaBaseUrl: 'Invalid Gemini API setting CCP_GEMINI_BASE_URL: Cloud Code PA belongs to the antigravity provider; use antigravity.baseUrl or CCP_ANTIGRAVITY_BASE_URL for that provider\n',
+    invalidSetting: 'Invalid Gemini API setting CCP_GEMINI_API_VERSION: must be v1 or v1beta\n',
   };
   const tests = {
     'success: signed in': { provider: 'kimi', run: exitWith(0), expected: 'ready' },
@@ -453,13 +457,13 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     // Exit 2 is a stored sign-in the proxy cannot use or an invalid antigravity setting.
     'error: Google AI Ultra plan sign-in for another client, or an invalid setting': { provider: 'antigravity', run: exitWith(2), expected: 'config-invalid' },
     'error: Google AI Ultra plan status timed out': { provider: 'antigravity', run: exitWith(null), expected: 'auth-unknown' },
-    'success: Gemini API key configured': { provider: 'google-ai', run: exitWith(0, geminiApiStatus.keyConfigured), expected: 'ready' },
+    'success: Gemini API key configured': { provider: 'gemini', run: exitWith(0, geminiApiStatus.keyConfigured), expected: 'ready' },
     // The Gemini API status has no exit 1: a missing key and an invalid setting both exit 2.
-    'error: Gemini API without a key': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'auth-missing' },
-    'error: Gemini API with a setting of the renamed plan provider': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.renamedProviderSetting), expected: 'config-invalid' },
-    'error: Gemini API with an invalid setting': { provider: 'google-ai', run: exitWith(2, geminiApiStatus.invalidSetting), expected: 'config-invalid' },
-    'error: Gemini API exit 2 with no output to read': { provider: 'google-ai', run: exitWith(2), expected: 'config-invalid' },
-    'error: Gemini API status timed out': { provider: 'google-ai', run: exitWith(null), expected: 'auth-unknown' },
+    'error: Gemini API without a key': { provider: 'gemini', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'auth-missing' },
+    'error: Gemini API with the Google AI Ultra plan\'s Cloud Code PA host': { provider: 'gemini', run: exitWith(2, geminiApiStatus.cloudCodePaBaseUrl), expected: 'config-invalid' },
+    'error: Gemini API with an invalid setting': { provider: 'gemini', run: exitWith(2, geminiApiStatus.invalidSetting), expected: 'config-invalid' },
+    'error: Gemini API exit 2 with no output to read': { provider: 'gemini', run: exitWith(2), expected: 'config-invalid' },
+    'error: Gemini API status timed out': { provider: 'gemini', run: exitWith(null), expected: 'auth-unknown' },
     // The line is the Gemini API's; the same text from another provider's status changes nothing.
     'error: Google AI Ultra plan exit 2 is never a missing API key': { provider: 'antigravity', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'config-invalid' },
     'success: OpenCode key in the proxy env var': { provider: 'opencode', env: { CCP_OPENCODE_API_KEY: 'k' }, expected: 'ready' },
@@ -476,8 +480,8 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     ['muse', 'auth', 'status'], ['muse', 'auth', 'status'], ['muse', 'auth', 'status'],
     ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'], ['vertex', 'auth', 'status'],
     ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'], ['antigravity', 'auth', 'status'],
-    ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'],
-    ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'], ['google-ai', 'auth', 'status'],
+    ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'],
+    ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'],
     ['antigravity', 'auth', 'status'],
   ]);
 
@@ -604,12 +608,13 @@ test('Gemini API readiness asks for an API key, never for a sign-in command', ()
     },
     'error: no key': {
       auth: 'auth-missing',
-      message: /^The Gemini API needs an API key: set CCP_GOOGLE_AI_API_KEY or GEMINI_API_KEY where the gateway starts \(the proxy inherits the gateway's environment\), or googleAi\.apiKey in .*config\.json; GOOGLE_API_KEY is not read\. The proxy reads the key when it starts, so restart the gateway afterwards: `node ".*" stop`, then `node ".*" start`\. `".*" google-ai auth status` shows which source is used; `google-ai auth login` only prints these instructions\.$/,
-      doctor: /^MISSING \(The Gemini API needs an API key: set CCP_GOOGLE_AI_API_KEY or GEMINI_API_KEY/,
+      // A key left under the names of builds before the rename reads as no key, so the fix names them.
+      message: /^The Gemini API needs an API key: set CCP_GEMINI_API_KEY or GEMINI_API_KEY where the gateway starts \(the proxy inherits the gateway's environment\), or gemini\.apiKey in .*config\.json; GOOGLE_API_KEY is not read, and neither are CCP_GOOGLE_AI_API_KEY and googleAi\.apiKey, the names of proxy builds before the provider was renamed gemini\. The proxy reads the key when it starts, so restart the gateway afterwards: `node ".*" stop`, then `node ".*" start`\. `".*" gemini auth status` shows which source is used; `gemini auth login` only prints these instructions\.$/,
+      doctor: /^MISSING \(The Gemini API needs an API key: set CCP_GEMINI_API_KEY or GEMINI_API_KEY/,
     },
-    'error: an invalid setting, most likely one the renamed plan provider left behind': {
+    'error: an invalid setting': {
       auth: 'config-invalid',
-      message: /^claude-code-proxy reports an invalid Gemini API setting\. Run `".*" google-ai auth status` to see which one, then correct the CCP_GOOGLE_AI_\* variable where the gateway starts, or the googleAi section of .*config\.json\. The proxy rejects the client ID, client secret and user agent settings \(CCP_GOOGLE_AI_CLIENT_ID, CCP_GOOGLE_AI_CLIENT_SECRET, CCP_GOOGLE_AI_USER_AGENT, googleAi\.clientId, googleAi\.clientSecret, googleAi\.userAgent\) and a Cloud Code PA base URL: they belonged to the Google AI Ultra plan provider, now named antigravity, so move them to CCP_ANTIGRAVITY_\* or the antigravity section\.$/,
+      message: /^claude-code-proxy reports an invalid Gemini API setting\. Run `".*" gemini auth status` to see which one, then correct the CCP_GEMINI_\* variable where the gateway starts, or the gemini section of .*config\.json\.$/,
       doctor: /^NOT CONFIGURED \(claude-code-proxy reports an invalid Gemini API setting/,
     },
     'error: status did not answer': {
@@ -619,13 +624,15 @@ test('Gemini API readiness asks for an API key, never for a sign-in command', ()
     },
   };
   for (const [name, { auth, message, doctor }] of Object.entries(tests)) {
-    const readiness = getProxyProviderReadiness('google-ai', { checks: healthy }, { authState: () => auth });
+    const readiness = getProxyProviderReadiness('gemini', { checks: healthy }, { authState: () => auth });
     assert.equal(readiness.state, auth, name);
     assert.equal(readiness.ready, auth === 'ready', name);
     assert.match(readiness.message, message, name);
-    // `google-ai auth login` exits 2 with setup text, so it is never offered as the fix.
-    assert.doesNotMatch(readiness.message, /Run `"[^`]*" google-ai auth login`|has no Gemini API sign-in/, name);
-    assert.match(describeProxyProviderAuth('google-ai', auth), doctor, name);
+    // `gemini auth login` exits 2 with setup text, so it is never offered as the fix.
+    assert.doesNotMatch(readiness.message, /Run `"[^`]*" gemini auth login`|has no Gemini API sign-in/, name);
+    // The proxy runs no google-ai command any more.
+    assert.doesNotMatch(readiness.message, /" google-ai auth/, name);
+    assert.match(describeProxyProviderAuth('gemini', auth), doctor, name);
   }
 });
 
@@ -656,7 +663,7 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     'claude-vertex/anthropic/claude-sonnet-5-5[1m]',
     'claude-vertex/mistralai/codestral-2',
     'claude-vertex/endpoint/my-llm',
-    'claude-google-ai/gemini-4-carbon[1m]',
+    'claude-gemini/gemini-4-carbon[1m]',
     'claude-antigravity/gemini-4-carbon[1m]',
     'claude-antigravity/gemini-pro-orchestrator-neon[1m]',
     'claude-opus-5-5',
@@ -682,14 +689,15 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     { slug: 'vertex-anthropic-claude-s-b52873', id: 'claude-vertex/anthropic/claude-sonnet-5-5[1m]', label: 'vertex/anthropic/claude-sonnet-5-5 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-mistralai-codestral-2', id: 'claude-vertex/mistralai/codestral-2', label: 'vertex/mistralai/codestral-2 (Vertex AI)', provider: 'vertex' },
     { slug: 'vertex-endpoint-my-llm', id: 'claude-vertex/endpoint/my-llm', label: 'vertex/endpoint/my-llm (Vertex AI)', provider: 'vertex' },
-    // This slug named the Google AI Ultra plan's Carbon until the proxy gave the prefix to the
-    // Gemini API; a board route pinned to it now reaches the Gemini API.
-    { slug: 'google-ai-gemini-4-carbon', id: 'claude-google-ai/gemini-4-carbon[1m]', label: 'google-ai/gemini-4-carbon (Gemini API)', provider: 'google-ai' },
+    // The provider and the model id both start with gemini, and the slug keeps both. The Gemini API's
+    // Carbon was google-ai-gemini-4-carbon before the proxy renamed the provider, so a board route
+    // pinned to that slug must be re-pointed.
+    { slug: 'gemini-gemini-4-carbon', id: 'claude-gemini/gemini-4-carbon[1m]', label: 'gemini/gemini-4-carbon (Gemini API)', provider: 'gemini' },
     { slug: 'antigravity-gemini-4-carbon', id: 'claude-antigravity/gemini-4-carbon[1m]', label: 'antigravity/gemini-4-carbon (Google AI Ultra plan)', provider: 'antigravity' },
     // The orchestrator ids pass the 32-character limit, so the hash tells the Carbon and Neon ones apart.
     { slug: 'antigravity-gemini-pro-or-d6f7c9', id: 'claude-antigravity/gemini-pro-orchestrator-neon[1m]', label: 'antigravity/gemini-pro-orchestrator-neon (Google AI Ultra plan)', provider: 'antigravity' },
   ]);
-  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'google-ai', 'antigravity']) {
+  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'gemini', 'antigravity']) {
     assert.equal(catalog.providers[provider].state, 'binary-missing', provider);
     assert.equal(catalog.providers[provider].ready, false, provider);
   }
@@ -869,7 +877,7 @@ test('Google AI Ultra plan and Gemini API rows reach the proxy and compact 40000
     'the plan\'s Gemini 4 Carbon, a window above the [1m] client window': { model: 'claude-antigravity/gemini-4-carbon[1m]', backend: 'antigravity/gemini-4-carbon', label: 'Google AI Ultra plan', trigger: 1008576 },
     'the plan\'s Gemini 4 Neon, the 512K Antigravity figure': { model: 'claude-antigravity/gemini-4-neon[1m]', backend: 'antigravity/gemini-4-neon', label: 'Google AI Ultra plan', trigger: 472000 },
     // The same model under the Gemini API prefix has the Gemini API's window, not the plan's.
-    'the Gemini API\'s Gemini 4 Neon, the models.dev figure': { model: 'claude-google-ai/gemini-4-neon[1m]', backend: 'google-ai/gemini-4-neon', label: 'Gemini API', trigger: 1008576 },
+    'the Gemini API\'s Gemini 4 Neon, the models.dev figure': { model: 'claude-gemini/gemini-4-neon[1m]', backend: 'gemini/gemini-4-neon', label: 'Gemini API', trigger: 1008576 },
   };
   for (const [name, { model, backend, label, trigger }] of Object.entries(tests)) {
     await t.test(name, async (st) => {
@@ -940,4 +948,22 @@ test('a Vertex AI row with no policy row has no sentry and forwards every turn',
     assert.equal(response.status, 200, `turn ${turn}: ${response.body}`);
     assert.equal(proxy.received.length, turn, `turn ${turn} reaches the proxy`);
   }
+});
+
+test('a claude-google-ai id saved before the proxy renamed the Gemini API provider reaches no proxy provider', async (t) => {
+  // claude-code-proxy dev b56c62e renamed the provider to gemini with no alias and no longer takes
+  // google-ai/<id> as a model name, so the listing has no such row and the shim has no route for it.
+  const proxy = await listingProxy(t, () => assert.fail('nothing is forwarded to the proxy for an id it does not list'));
+  const anthropic = await anthropicUpstream(t);
+  const { port } = await spawnShim(t, proxy.port, anthropic.url);
+
+  const listed = JSON.parse((await request(port, 'GET', '/v1/models')).body).data;
+  assert.equal(listed.some((model) => model.id.startsWith('claude-google-ai/')), false, 'no picker row keeps the old prefix');
+
+  const response = await request(port, 'POST', '/v1/messages', messageBody('claude-google-ai/gemini-4-carbon[1m]'));
+
+  assert.equal(proxy.received.length, 0, `the proxy gets nothing: ${response.body}`);
+  // Like any claude-* id the gateway has no row for, it goes to api.anthropic.com, which serves no
+  // such model; the fake upstream here answers 200 only to show where the request went.
+  assert.deepEqual(anthropic.received, ['claude-google-ai/gemini-4-carbon[1m]'], response.body);
 });

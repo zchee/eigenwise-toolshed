@@ -15,7 +15,7 @@ const PROVIDER_LABELS = Object.freeze({
   antigravity: 'Google AI Ultra plan',
   codex: 'Codex',
   cursor: 'Cursor',
-  'google-ai': 'Gemini API',
+  gemini: 'Gemini API',
   grok: 'Grok',
   kimi: 'Kimi',
   lmstudio: 'LM Studio',

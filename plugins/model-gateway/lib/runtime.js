@@ -135,24 +135,22 @@ function antigravityWindowPolicyRows() {
   return proxyWindowPolicyRows('antigravity', ANTIGRAVITY_WINDOW_EVIDENCE, ANTIGRAVITY_ID_PREFIX);
 }
 
-// Gemini on a Gemini API key, served only by claude-code-proxy's google-ai provider through
-// Google's Interactions API and billed to the key's Google Cloud project. The prefix was the
-// Google AI Ultra plan's until the proxy renamed that provider to antigravity, so an id under it
-// now reaches a different backend with different billing. The proxy's page for this provider
-// documents no context window, so the rows take the models.dev figure for the Gemini API. How
-// Interactions words its refusal of a long prompt has not been observed, so the synthetic-413
-// sentry is the only compaction trigger these rows rely on. The proxy still forwards
-// google-ai/gemini-4-argon but no longer lists it (Google routes it to Carbon from 2026-12-15),
-// so it has no row.
-const GOOGLE_AI_ID_PREFIX = 'google-ai/';
-const GOOGLE_AI_WINDOW_EVIDENCE = Object.freeze([
+// Gemini on a Gemini API key, served only by claude-code-proxy's gemini provider through Google's
+// Interactions API and billed to the key's Google Cloud project. The gemini/ prefix names the
+// provider; a bare Gemini id is still Vertex AI's. The proxy's page for this provider documents no
+// context window, so the rows take the models.dev figure for the Gemini API. How Interactions
+// words its refusal of a long prompt has not been observed, so the synthetic-413 sentry is the only
+// compaction trigger these rows rely on. The proxy still forwards gemini/gemini-4-argon but no
+// longer lists it (Google routes it to Carbon from 2026-12-15), so it has no row.
+const GEMINI_API_ID_PREFIX = 'gemini/';
+const GEMINI_API_WINDOW_EVIDENCE = Object.freeze([
   ['models.dev google 2026-12-03', [
     [1048576, ['gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon']],
   ]],
 ]);
 
-function googleAiWindowPolicyRows() {
-  return proxyWindowPolicyRows('google-ai', GOOGLE_AI_WINDOW_EVIDENCE, GOOGLE_AI_ID_PREFIX);
+function geminiApiWindowPolicyRows() {
+  return proxyWindowPolicyRows('gemini', GEMINI_API_WINDOW_EVIDENCE, GEMINI_API_ID_PREFIX);
 }
 
 const MODEL_WINDOW_POLICY = Object.freeze({
@@ -277,7 +275,7 @@ const MODEL_WINDOW_POLICY = Object.freeze({
     })])),
   ...vertexWindowPolicyRows(),
   ...antigravityWindowPolicyRows(),
-  ...googleAiWindowPolicyRows(),
+  ...geminiApiWindowPolicyRows(),
   anthropic: Object.freeze({
     backend: 'anthropic',
     backendId: 'anthropic',

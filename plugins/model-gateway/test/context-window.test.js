@@ -513,52 +513,73 @@ test('Google AI Ultra plan rows carry the documented window, the smaller one for
   }
 });
 
-test('Gemini API rows carry the catalog window, and the google-ai prefix no longer means the plan', (t) => {
+test('Gemini API rows carry the catalog window under the gemini prefix, and a google-ai id is no longer a proxy route', (t) => {
   const { effectiveSentryPolicy, gatewayModel } = require(WORKER);
   const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
   const proxyModels = require('../lib/proxy-models.js');
+  const previous = proxyModels.proxyModelRoutes();
+  t.after(() => proxyModels.setProxyModelRoutes(previous));
 
-  // Every model claude-code-proxy's google-ai provider lists at dev 33d6cad, copied from its
+  // Every model claude-code-proxy's gemini provider lists at dev 8f4c2a0, copied from its
   // models.rs. The provider's page documents no context window; models.dev gives the Gemini API's
   // Gemini 4 models 1048576 tokens each, Neon included.
   const tests = {
-    'Gemini 4 Carbon': 'google-ai/gemini-4-carbon',
-    'Gemini 4 Hydrogen': 'google-ai/gemini-4-hydrogen',
-    'Gemini 4 Neon': 'google-ai/gemini-4-neon',
+    'Gemini 4 Carbon': 'gemini/gemini-4-carbon',
+    'Gemini 4 Hydrogen': 'gemini/gemini-4-hydrogen',
+    'Gemini 4 Neon': 'gemini/gemini-4-neon',
   };
   for (const [name, backendId] of Object.entries(tests)) {
     const policy = resolveGatewayModelPolicy(`claude-${backendId}[1m]`);
-    assert.equal(policy.backend, 'google-ai', name);
+    assert.equal(policy.backend, 'gemini', name);
     assert.equal(policy.transport, 'proxy', `${name}: only claude-code-proxy serves the Gemini API`);
     assert.equal(policy.backendId, backendId, name);
     assert.equal(policy.backendWindow, 1048576, name);
     assert.equal(policy.sentry, 'synthetic-413', name);
     assert.match(policy.measurement, /^models\.dev google 2026-12-03 .*; not a live probe$/, `${name}: the row names its dated source`);
     assert.equal(gatewayClientModelId(backendId), `claude-${backendId}[1m]`, `${name}: a window above 200k takes the [1m] alias`);
-    assert.equal(gatewayModel(backendId, 'google-ai').max_input_tokens, 1000000, `${name}: never advertised above the [1m] client window`);
+    assert.equal(gatewayModel(backendId, 'gemini').max_input_tokens, 1000000, `${name}: never advertised above the [1m] client window`);
     assert.equal(effectiveSentryPolicy(policy).compactTrigger, 1008576, `${name}: the sentry keeps one turn of headroom`);
   }
-  const apiRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'google-ai');
+  const apiRows = Object.values(MODEL_WINDOW_POLICY).filter((policy) => policy.backend === 'gemini');
   assert.deepEqual(apiRows.map((policy) => policy.backendId).sort(), Object.values(tests).sort());
-  // The prefix was the Google AI Ultra plan's. Its Neon window stayed with the plan's provider.
+  // The plan's Neon window stays with the plan's provider.
   assert.equal(MODEL_WINDOW_POLICY['antigravity/gemini-4-neon'].backendWindow, 512000);
   // No context-window setting covers the Gemini API either.
-  assert.equal(contextWindowCap('google-ai', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
+  assert.equal(contextWindowCap('gemini', { codex: { value: 100000 }, grok: { value: 100000 } }), null);
 
-  // The plan's orchestrators did not move to the Gemini API with the prefix, and the proxy no
-  // longer lists the deprecated Argon, so none has a row: a listing from a proxy built before the
-  // rename gives them unmeasured 200k rows with no sentry.
-  const unlisted = ['google-ai/gemini-pro-orchestrator-carbon', 'google-ai/gemini-pro-orchestrator-neon', 'google-ai/gemini-4-argon'];
+  // The provider's name is also how the bare Gemini ids begin, and those belong to Vertex AI. Only
+  // the gemini/ namespace is the Gemini API's, with or without the proxy's listing.
+  const listing = [
+    { id: 'gemini-4-neon', provider: 'vertex' },
+    { id: 'vertex/gemini-4-neon', provider: 'vertex' },
+    { id: 'gemini/gemini-4-neon', provider: 'gemini' },
+  ];
+  for (const [when, routes] of [['without a listing', []], ['with the dev listing', listing]]) {
+    proxyModels.setProxyModelRoutes(routes);
+    assert.equal(resolveGatewayModelPolicy('claude-gemini-4-neon[1m]').backend, 'vertex', `${when}: a bare Gemini id`);
+    assert.equal(resolveGatewayModelPolicy('claude-gemini/gemini-4-neon[1m]').backend, 'gemini', `${when}: a gemini/ id`);
+  }
+
+  // The proxy forwards Argon and any other gemini/ id but lists neither, so they have no row:
+  // listed, they are unmeasured 200k rows with no sentry.
+  const unlisted = ['gemini/gemini-4-argon', 'gemini/gemini-9-xenon'];
   for (const backendId of unlisted) assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, backendId), false, backendId);
-  const previous = proxyModels.proxyModelRoutes();
-  t.after(() => proxyModels.setProxyModelRoutes(previous));
-  proxyModels.setProxyModelRoutes(unlisted.map((id) => ({ id, provider: 'google-ai' })));
+  proxyModels.setProxyModelRoutes(unlisted.map((id) => ({ id, provider: 'gemini' })));
   for (const backendId of unlisted) {
     const policy = resolveGatewayModelPolicy(`claude-${backendId}`);
-    assert.equal(policy.backend, 'google-ai', backendId);
+    assert.equal(policy.backend, 'gemini', backendId);
     assert.equal(policy.transport, 'proxy', backendId);
     assert.equal(policy.sentry, 'none', backendId);
-    assert.equal(gatewayModel(backendId, 'google-ai').max_input_tokens, 200000, backendId);
+    assert.equal(gatewayModel(backendId, 'gemini').max_input_tokens, 200000, backendId);
+  }
+
+  // The proxy renamed the provider from google-ai at dev b56c62e with no alias, and no longer
+  // treats google-ai/<id> as a model name. A saved claude-google-ai/* id has no row and no route,
+  // so like any unknown claude-* id it goes to api.anthropic.com, which does not serve it.
+  proxyModels.setProxyModelRoutes(listing);
+  for (const id of ['google-ai/gemini-4-carbon', 'google-ai/gemini-4-hydrogen', 'google-ai/gemini-4-neon']) {
+    assert.equal(Object.hasOwn(MODEL_WINDOW_POLICY, id), false, id);
+    assert.equal(resolveGatewayModelPolicy(`claude-${id}[1m]`).transport, 'anthropic', id);
   }
 });
 

@@ -929,7 +929,7 @@ function reportAdvertisedModels(health) {
   const catalogNote = standIn ? '; ' + standIn : '';
   log(`models advertised to Claude Code: ${health?.models ?? 'unavailable'}${catalogNote}`);
   log(health?.proxyRecovery
-    ? 'proxy recovery: shim supervisor probes /v1/models and restarts an unavailable proxy with bounded backoff'
+    ? 'proxy recovery: shim supervisor probes /healthz and restarts a proxy that stops answering it, with bounded backoff'
     : 'proxy recovery: unavailable until the shim supervisor is refreshed');
 }
 

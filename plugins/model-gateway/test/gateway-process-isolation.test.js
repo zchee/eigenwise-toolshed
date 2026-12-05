@@ -615,6 +615,7 @@ test('gateway fixture processes isolate outer body, socket, and Codex state', as
   assert.notEqual(isolatedEnvironment.CODEX_GATEWAY_SOCKET_PATH, process.env.CODEX_GATEWAY_SOCKET_PATH);
 
   const proxy = http.createServer((proxyRequest, proxyResponse) => {
+    if (proxyRequest.url === '/healthz') return proxyResponse.end('{"ok":true}');
     if (proxyRequest.url === '/v1/models') return proxyResponse.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     proxyRequest.resume();
     proxyRequest.once('end', () => proxyResponse.end(JSON.stringify({ type: 'message', model: 'gpt-5.6-terra', content: [] })));
@@ -1328,6 +1329,7 @@ test('parallel healthy ensures reap a real owned stale-version orphan while the 
   t.after(() => stopOwnedStaleFixture(stale));
   let heldResponse;
   const upstream = http.createServer((request, response) => {
+    if (request.url === '/healthz') return response.end('{"ok":true}');
     if (request.url === '/v1/models') return response.end(JSON.stringify({ data: [{ id: 'gpt-6-astra' }] }));
     request.resume();
     request.once('end', () => {
@@ -1396,7 +1398,7 @@ test('sibling ensure retires dead records without deleting replacement worker an
   await new Promise((resolve) => proxyReservation.close(resolve));
   const proxyBinary = path.join(home, '.claude', 'model-gateway', 'bin', process.platform === 'win32' ? 'claude-code-proxy.exe' : 'claude-code-proxy');
   installNodeProxy(home);
-  fs.writeFileSync(path.join(home, 'serve'), "require('node:http').createServer((request, response) => request.url === '/v1/models' ? response.end(JSON.stringify({ data: [] })) : response.end('{}')).listen(process.env.PORT, '127.0.0.1'); setInterval(() => {}, 1000);\n");
+  fs.writeFileSync(path.join(home, 'serve'), "require('node:http').createServer((request, response) => request.url === '/v1/models' ? response.end(JSON.stringify({ data: [] })) : response.end(request.url === '/healthz' ? '{\"ok\":true}' : '{}')).listen(process.env.PORT, '127.0.0.1'); setInterval(() => {}, 1000);\n");
   const environment = gatewayTestEnvironment(null, { HOME: home, USERPROFILE: home, ANTHROPIC_BASE_URL: `http://127.0.0.1:${shimPort}` }, {
     CODEX_GATEWAY_PORT: String(shimPort),
     CODEX_GATEWAY_WORKER_PORT: '0',
@@ -1494,7 +1496,7 @@ function delayedProxyStartupArguments(home, delayMs) {
             first = false;
             await new Promise((resolve) => setTimeout(resolve, ${delayMs}));
           }
-          return supervision.proxyModelsAnswering();
+          return supervision.proxyAnswering();
         } });
       };
     }
@@ -1525,7 +1527,7 @@ async function versionChangeRestartScenario(t, startupDelayMs = 0) {
   const home = environment.HOME;
   const proxyBinary = path.join(home, '.claude', 'model-gateway', 'bin', process.platform === 'win32' ? 'claude-code-proxy.exe' : 'claude-code-proxy');
   installNodeProxy(home);
-  fs.writeFileSync(path.join(home, 'serve'), "require('node:http').createServer((request, response) => request.url === '/v1/models' ? response.end(JSON.stringify({ data: [] })) : response.end('{}')).listen(process.env.PORT, '127.0.0.1'); setInterval(() => {}, 1000);\n");
+  fs.writeFileSync(path.join(home, 'serve'), "require('node:http').createServer((request, response) => request.url === '/v1/models' ? response.end(JSON.stringify({ data: [] })) : response.end(request.url === '/healthz' ? '{\"ok\":true}' : '{}')).listen(process.env.PORT, '127.0.0.1'); setInterval(() => {}, 1000);\n");
   const supervisorArguments = [...delayedProxyStartupArguments(home, startupDelayMs), CLI, 'serve-shim'];
   const startedAt = Date.now();
   supervisor = spawnGatewayProcess(t, process.execPath, supervisorArguments, {

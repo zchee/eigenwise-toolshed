@@ -194,6 +194,7 @@ function countFrames(body, type) {
 function scriptedProxy(scripts) {
   let attempts = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -227,6 +228,7 @@ function casedProxy() {
   let current = { first: '', replacement: '' };
   let attempts = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -554,6 +556,7 @@ test('a non-compaction turn keeps streaming live and is never buffered or retrie
   let release = null;
   const gate = new Promise((resolve) => { release = resolve; });
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -671,6 +674,7 @@ test('20 compaction requests whose first upstream attempt dies all come back com
   const attemptsByBody = new Map();
   let upstreamAttempts = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));

@@ -156,6 +156,7 @@ async function listingProxy(t, respond) {
   const headers = [];
   const server = http.createServer((req, res) => {
     headers.push(req.headers);
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ object: 'list', data: LMSTUDIO_LISTING, has_more: false }));
@@ -728,6 +729,7 @@ test('a model key that ends like a Codex service tier keeps its own sentry state
   const lmStudio = await fakeLmStudio(t, listing.map(({ id }) => id.slice('lmstudio/'.length)).map((key) => catalogModel(key, [[key, 65536]])));
   const received = [];
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ object: 'list', data: listing, has_more: false }));

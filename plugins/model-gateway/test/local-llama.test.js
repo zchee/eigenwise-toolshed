@@ -93,6 +93,7 @@ const LLAMA_OVERFLOW = JSON.stringify({ error: { code: 400, message: 'request (4
 async function listingProxy(t, respond) {
   const received = [];
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ object: 'list', data: LOCAL_LISTING, has_more: false }));

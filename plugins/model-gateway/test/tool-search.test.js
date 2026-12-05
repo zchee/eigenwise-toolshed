@@ -77,6 +77,7 @@ test('Codex tool search resolves references while Anthropic passthrough stays by
   const proxyPort = await freePort();
   const forwardedToCodex = [];
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -231,6 +232,7 @@ async function startCodexFixture(t) {
   const proxyPort = await freePort();
   const forwarded = [];
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));

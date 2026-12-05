@@ -176,6 +176,7 @@ test('context-window writes a Claude cap into project-wired settings and refuses
 
 test('a saved Codex cap reaches the shim\'s advertised max_input_tokens without renaming picker ids', async (t) => {
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }, { id: 'gpt-6-astra' }] }));
   });

@@ -144,6 +144,7 @@ test('readiness reports each local failure state from an isolated home', async (
   const environment = gatewayTestEnvironment(t);
   const home = environment.HOME;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [] }));
     res.statusCode = 404;
     res.end();
@@ -230,6 +231,7 @@ test('shim health retains an OpenAI rejection until a successful proxied request
   const supervisorPort = await freePortInRange(30000, 39999);
   let messages = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     messages += 1;
     if (messages === 1) {

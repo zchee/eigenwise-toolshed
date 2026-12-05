@@ -10,7 +10,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { describeShimState, probeShimState } = require('../lib/shim-state.js');
 const { PLUGIN_VERSION, compatibilityPortOwnerIdentifiers, processAlive, startAll, statusReport } = require('../lib/commands.js');
-const { createProxyRecovery, portListening, processOwningPort, proxyModelsAnswering, spawnSupervisedProxy } = require('../lib/process-supervision.js');
+const { createProxyRecovery, portListening, processOwningPort, proxyAnswering, spawnSupervisedProxy } = require('../lib/process-supervision.js');
 const { spawnGatewayProcessSync } = require('./support.js');
 
 test('supervisor waits out a slow-starting proxy child instead of racing it (#251)', async (t) => {
@@ -19,7 +19,7 @@ test('supervisor waits out a slow-starting proxy child instead of racing it (#25
   fs.writeFileSync(script, [
     "const http = require('node:http');",
     'const startedAt = Date.now();',
-    "const server = http.createServer((request, response) => { response.writeHead(Date.now() - startedAt >= Number(process.env.WARMUP_MS) ? 200 : 503); response.end('{}'); });",
+    "const server = http.createServer((request, response) => { response.writeHead(Date.now() - startedAt >= Number(process.env.WARMUP_MS) ? 200 : 503); response.end('{\"ok\":true}'); });",
     "server.once('error', (error) => process.exit(error.code === 'EADDRINUSE' ? 1 : 2));",
     "server.listen(Number(process.env.PORT), '127.0.0.1');",
   ].join('\n'));
@@ -36,7 +36,7 @@ test('supervisor waits out a slow-starting proxy child instead of racing it (#25
   const recovery = createProxyRecovery({
     proxyBinary: script,
     proxyPort: port,
-    probe: () => proxyModelsAnswering(port),
+    probe: () => proxyAnswering(port),
     listening: portListening,
     owner: async () => children.at(-1)?.pid,
     ownsProxy: async () => true,

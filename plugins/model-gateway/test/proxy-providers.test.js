@@ -96,6 +96,7 @@ async function waitFor(predicate, message) {
 async function listingProxy(t, respond) {
   const received = [];
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ object: 'list', data: PROXY_LISTING, has_more: false }));
@@ -806,11 +807,12 @@ test('the catalog reports Vertex AI as not configured on a machine with no proje
 });
 
 test('a shim that starts before the proxy lists the proxy models without waiting for a request', async (t) => {
-  // Every listing read fails for a while, the way a proxy that is still starting does. A time
-  // window rather than a read count, because the supervisor's own health probes read it too.
+  // Every listing read fails for a while, as it does while the proxy's live catalogs are slow. A
+  // time window rather than a read count, because readiness checks read the listing too.
   const unavailableUntil = Date.now() + 1500;
   let listingReads = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       listingReads += 1;
       if (Date.now() < unavailableUntil) {

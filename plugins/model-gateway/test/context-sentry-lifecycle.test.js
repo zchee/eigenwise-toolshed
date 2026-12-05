@@ -35,6 +35,7 @@ async function lifecycleGateway(testRunner, answers, grok = false) {
   let forwarded = 0;
   const upstream = http.createServer((request, response) => {
     request.resume();
+    if (request.url === '/healthz') return response.end('{"ok":true}');
     if (request.url === '/v1/models') {
       response.writeHead(200, { 'content-type': 'application/json' });
       return response.end(JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }, { id: 'gpt-5.6-luna' }] }));

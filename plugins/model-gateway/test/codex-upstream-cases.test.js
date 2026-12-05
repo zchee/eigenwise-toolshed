@@ -42,6 +42,7 @@ async function codexReadiness(port) {
 async function workerBehind(t, answerInference, environment = {}, { modelsStatus = 200 } = {}) {
   const proxy = { modelsFetches: 0 };
   const server = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       proxy.modelsFetches++;
       res.writeHead(modelsStatus, { 'content-type': 'application/json' });

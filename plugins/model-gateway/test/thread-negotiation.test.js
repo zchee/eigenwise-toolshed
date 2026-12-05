@@ -47,6 +47,7 @@ async function startGatewayFixture(testContext, { anthropic = false } = {}) {
     const chunks = [];
     request.on('data', (chunk) => chunks.push(chunk));
     request.on('end', () => {
+      if (request.url === '/healthz') return response.end('{"ok":true}');
       if (request.url === '/v1/models') {
         response.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
         return;

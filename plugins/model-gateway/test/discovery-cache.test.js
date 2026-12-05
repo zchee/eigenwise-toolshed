@@ -475,6 +475,8 @@ test('ensure writes the discovery cache with missing ChatGPT auth without refusi
 
 test('healthy quiet ensure emits only the discovery-cache context without a readiness nudge', async (testContext) => {
   const proxy = http.createServer((request, response) => {
+    // The supervisor's liveness probe; the readiness check and the catalog read /v1/models.
+    if (request.url === '/healthz') return response.end('{"ok":true}');
     assert.equal(request.url, '/v1/models');
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ data: [{ id: 'gpt-6-astra' }] }));

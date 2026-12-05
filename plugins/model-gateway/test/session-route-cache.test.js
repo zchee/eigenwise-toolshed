@@ -119,6 +119,7 @@ test('dispatch model reuses a session route after compaction and logs cache hits
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
         return;
@@ -211,6 +212,7 @@ test('dispatch route survives a shim restart before a compacted continuation', a
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
         return;
@@ -283,6 +285,7 @@ test('native Agent route survives repeated tools and the compaction identity tra
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
         return;
@@ -408,6 +411,7 @@ test('route log identifies parent-only Agent dispatch cache misses', async (t) =
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
         return;
@@ -489,6 +493,7 @@ test('markerless child agents inherit only their trusted parent route', async (t
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }, { id: 'gpt-5.6-terra' }] }));
         return;

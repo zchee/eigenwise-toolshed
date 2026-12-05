@@ -100,6 +100,7 @@ function doctorWithStubShim(modelIds) {
       health: { models: modelIds.length, proxyRecovery: true },
     };
     const server = http.createServer((request, response) => {
+      if (request.url === '/healthz') return response.end('{"ok":true}');
       if (request.url === '/v1/models') {
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ data: modelIds.map((id) => ({ id })) }));
@@ -144,6 +145,7 @@ const sentrySessionHeaders = { 'x-claude-code-session-id': 'sentry-test-session'
 test('Codex discovery advertises client 1M aliases and forwards backend base ids', async (t) => {
   let forwarded;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({
@@ -617,6 +619,7 @@ test('Codex sentry derives a headroom-preserving trigger for each policy row', (
 
 test('Codex sentry logs a startup policy line for every advertised model row', async (t) => {
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.2' }, { id: 'gpt-5.6-sol' }] }));
@@ -673,6 +676,7 @@ test('Codex sentry logs a startup policy line for every advertised model row', a
 
 test('CODEX_GATEWAY_CONTEXT_WINDOW overrides the advertised max_input_tokens', async (t) => {
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -801,6 +805,7 @@ test('CODEX_GATEWAY_REQUEST_LOG=0 disables request route logging', async (t) => 
 test('Codex sentry sums all input usage fields from SSE message_delta frames', async (t) => {
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -825,6 +830,7 @@ test('Codex sentry sums all input usage fields from SSE message_delta frames', a
 test('Codex sentry returns one client-distinguishable context-overflow 413', async (t) => {
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -886,6 +892,7 @@ test('Codex sentry latch lets compaction through and rearms below its low waterm
   const usages = [101, 20, 101];
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -910,6 +917,7 @@ test('CODEX_GATEWAY_SENTRY=0 disables usage gating and genuine-413 rewriting', a
   let forwarded = 0;
   const upstreamBody = JSON.stringify({ type: 'error', error: { type: 'request_too_large', message: 'no numbers' } });
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -966,6 +974,7 @@ test('Codex sentry never gates or rewrites Claude passthrough requests', async (
 test('genuine no-numbers 413 gets usage numbers appended', async (t) => {
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1008,6 +1017,7 @@ test('a genuine overflow lowers only the model that received it', async (t) => {
   let forwarded = 0;
   let astraRequests = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }, { id: 'gpt-6-astra' }] }));
@@ -1047,6 +1057,7 @@ test('rewrites Codex authentication failures for streaming and non-streaming req
   const upstreamDetail = 'API Error: 401 Not authenticated. Run: claude-code-proxy codex auth login';
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1083,6 +1094,7 @@ test('retries transient Codex WebSocket upgrade rejections before returning the 
     error: { type: 'permission_error', message: 'WebSocket upgrade was rejected' },
   });
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1111,6 +1123,7 @@ test('retries transient Codex WebSocket upgrade rejections before returning the 
 test('exhausted Codex WebSocket upgrade retries become a transient gateway error', async (t) => {
   let forwarded = 0;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1142,6 +1155,7 @@ test('an old-proxy context error is normalized to HTTP 413 request_too_large', a
   // claude-code-proxy <=0.1.13 signalled overflow with a 5xx of its own shape; the
   // shim must normalize that to the same 413 request_too_large the new proxy emits.
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1184,6 +1198,7 @@ test('an upstream 413 with parseable token counts keeps them and only appends di
     error: { type: 'request_too_large', message: 'input is too large (935012 tokens > 920000 tokens)' },
   });
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -1227,6 +1242,7 @@ test('an upstream 413 with parseable token counts keeps them and only appends di
 test('Codex responses strip hallucinated plan-mode tools from JSON and SSE', async (t) => {
   let useSse = false;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -2096,6 +2112,7 @@ test('claude-* passthrough is byte-identical and never subjected to Codex window
 test('count_tokens for a Codex model still routes to the proxy', async (t) => {
   let countTokensPath;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));
@@ -2134,6 +2151,7 @@ test('Codex SSE sends heartbeat comments while upstream is silent', async (t) =>
   const firstEvent = 'event: message\ndata: {"type":"message_start"}\n\n';
   const secondEvent = 'event: message\ndata: {"type":"message_stop"}\n\n';
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));

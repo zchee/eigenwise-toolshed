@@ -21,6 +21,7 @@ function listen(server) {
 // upstream socket dies with no terminal frame.
 function dyingStreamProxy() {
   return http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-sol' }] }));

@@ -155,7 +155,7 @@ test('unauthenticated discovery never calls upstream and rejected credentials ke
 });
 
 test('OAuth picker discovery cache includes cached native models without live discovery', async (testRunner) => {
-  const proxy = await upstream(testRunner, (request, response) => response.end(JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }] })));
+  const proxy = await upstream(testRunner, (request, response) => response.end(request.url === '/healthz' ? '{"ok":true}' : JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }] })));
   const environment = gatewayTestEnvironment(testRunner, { CODEX_GATEWAY_PROXY_PORT: new URL(proxy).port });
   saveCatalog(environment.HOME, [fable('claude-fable-5-2')]);
   const settingsFile = path.join(environment.HOME, '.claude', 'settings.json');

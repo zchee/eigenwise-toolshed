@@ -77,6 +77,7 @@ test('dispatch model stays routable when omitted from the default model listing'
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
         return;
@@ -214,6 +215,7 @@ test('dispatch model is listed with the explicit rollback flag and stays routabl
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
         return;
@@ -384,6 +386,7 @@ test('dispatch route ignores markers echoed through tool_result blocks end-to-en
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') {
         res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
         return;
@@ -697,6 +700,7 @@ test('the shim keeps Claude ids on the Anthropic path and claims both id forms f
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
+      if (req.url === '/healthz') return res.end('{"ok":true}');
       if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
       toCodex.push(JSON.parse(Buffer.concat(chunks).toString()).model);
       res.setHeader('content-type', 'application/json');

@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { gatewayTestEnvironment, startGateway, spawnGatewayProcess } = require('./support.js');
-const { createProxyRecovery, fetchUrl, proxyModelsAnswering } = require('../lib/process-supervision.js');
+const { createProxyRecovery, fetchUrl, proxyAnswering } = require('../lib/process-supervision.js');
 const { CONTROL_HEADER, controlRequestHeaders } = require('../lib/control-auth.js');
 
 const CLI = path.join(__dirname, '..', 'bin', 'model-gateway.js');
@@ -289,6 +289,7 @@ test('draining shim finishes an in-flight request before it exits', async (t) =>
   let proxyReceived;
   const received = new Promise((resolve) => { proxyReceived = resolve; });
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     proxyReceived();
     release = () => res.end(JSON.stringify({ type: 'message', model: 'gpt-5.6-terra', content: [] }));
@@ -332,6 +333,7 @@ test('supervisor keeps its listener available while a hard-killed worker restart
   let requests = 0;
   let release;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     requests += 1;
     if (requests === 2) {
@@ -395,6 +397,7 @@ test('supervisor records an orderly signal before it exits', async (t) => {
   const environment = gatewayTestEnvironment(t);
   const home = environment.HOME;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     res.end(JSON.stringify({ type: 'message', model: 'gpt-5.6-terra', content: [] }));
   });
@@ -428,6 +431,7 @@ test('supervisor drains a planned worker restart without refusing connections', 
   const home = environment.HOME;
   let release;
   const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') return res.end('{"ok":true}');
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gpt-5.6-terra' }] }));
     release = () => res.end(JSON.stringify({ type: 'message', model: 'gpt-5.6-terra', content: [] }));
   });
@@ -812,9 +816,10 @@ test('doctor describes an observed lifecycle exit', async (t) => {
   assert.match(output.text, /lifecycle exit evidence: observed worker PID 4321; exit code null; signal SIGKILL/);
 });
 
-test('recovery model probes use fresh loopback connections', async (t) => {
+test('recovery liveness probes use fresh loopback connections', async (t) => {
   let connections = 0;
   const proxy = http.createServer((request, response) => {
+    if (request.url === '/healthz') return response.end('{"ok":true}');
     assert.equal(request.url, '/v1/models');
     response.end(JSON.stringify({ data: [] }));
   });
@@ -829,31 +834,102 @@ test('recovery model probes use fresh loopback connections', async (t) => {
   assert.equal((await fetchUrl(`http://127.0.0.1:${proxyPort}/v1/models`, { agent: reusableAgent })).status, 200);
   assert.equal((await fetchUrl(`http://127.0.0.1:${proxyPort}/v1/models`, { agent: reusableAgent })).status, 200);
   assert.equal(connections, 1, 'fetchUrl forwards a supplied reusable agent');
-  assert.equal(await proxyModelsAnswering(proxyPort), true);
-  assert.equal(await proxyModelsAnswering(proxyPort), true);
+  assert.equal(await proxyAnswering(proxyPort), true);
+  assert.equal(await proxyAnswering(proxyPort), true);
   assert.equal(connections, 3, 'each recovery probe opens a fresh connection');
 });
 
-test('supervisor restores a proxy that dies after startup without another session', async () => {
-  let modelsAvailable = true;
+test('the liveness probe fails for anything but the proxy\'s own /healthz answer', async () => {
+  const answers = {
+    'error: the proxy answers 503': (res) => { res.writeHead(503); res.end('{"ok":true}'); },
+    'error: another service answers 200 with its own body': (res) => res.end('OK'),
+    'error: another service answers 200 with JSON that is not the proxy\'s': (res) => res.end('{"status":"up"}'),
+    'error: ok is not true': (res) => res.end('{"ok":false}'),
+    'error: no answer within the 2 s budget': () => {},
+    'success: the proxy\'s answer': (res) => res.end('{"ok":true}'),
+  };
+  for (const [name, answer] of Object.entries(answers)) {
+    const proxy = http.createServer((request, response) => {
+      assert.equal(request.url, '/healthz', name);
+      answer(response);
+    });
+    const proxyPort = await listen(proxy);
+    try {
+      assert.equal(await proxyAnswering(proxyPort), name.startsWith('success:'), name);
+    } finally {
+      proxy.closeAllConnections();
+      await new Promise((resolve) => proxy.close(resolve));
+    }
+  }
+  const freed = http.createServer();
+  const closedPort = await listen(freed);
+  await new Promise((resolve) => freed.close(resolve));
+  assert.equal(await proxyAnswering(closedPort), false, 'error: nothing listens on the port');
+});
+
+test('a proxy whose /v1/models waits on a slow live catalog is alive, so the supervisor neither stops nor restarts it', async (t) => {
+  // claude-code-proxy re-reads Ollama Cloud's and LM Studio's model lists inside /v1/models, and an
+  // Ollama read can wait 3 s. Measured against proxy 0.1.50 with a stand-in Ollama answering in
+  // 2.5 s: two back-to-back 2 s probes of /v1/models both failed.
+  const stallMs = 3000;
+  const proxy = http.createServer((req, res) => {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+      return;
+    }
+    const timer = setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[]}'); }, stallMs);
+    res.on('close', () => clearTimeout(timer));
+  });
+  const proxyPort = await listen(proxy);
+  t.after(() => { proxy.closeAllConnections(); proxy.close(); });
+
+  await assert.rejects(fetchUrl(`http://127.0.0.1:${proxyPort}/v1/models`, { timeout: 2000, agent: false }), undefined, 'the stalled listing misses a 2 s budget, as the old /v1/models probe did');
+  assert.equal(await proxyAnswering(proxyPort), true, '/healthz still answers');
+
+  const stopped = [];
   let starts = 0;
   const logs = [];
   const recovery = createProxyRecovery({
     proxyBinary: 'fake-proxy',
-    probe: async () => modelsAvailable,
+    proxyPort,
+    listening: async () => true,
+    owner: async () => 4242,
+    ownsProxy: async () => true,
+    stop: async (pid) => { stopped.push(pid); return true; },
+    waitForRelease: async () => true,
+    binaryExists: () => true,
+    start: () => { starts += 1; },
+    report: (message) => logs.push(message),
+  });
+  for (let round = 0; round < 3; round += 1) {
+    assert.deepEqual(await recovery.recover(), { ok: true, state: 'healthy' }, `round ${round}`);
+  }
+  assert.deepEqual(stopped, [], 'the answering proxy is never stopped');
+  assert.equal(starts, 0, 'no replacement proxy is started');
+  assert.deepEqual(logs, []);
+});
+
+test('supervisor restores a proxy that dies after startup without another session', async () => {
+  let proxyAlive = true;
+  let starts = 0;
+  const logs = [];
+  const recovery = createProxyRecovery({
+    proxyBinary: 'fake-proxy',
+    probe: async () => proxyAlive,
     listening: async () => false,
     binaryExists: () => true,
-    start: () => { starts += 1; modelsAvailable = true; },
+    start: () => { starts += 1; proxyAlive = true; },
     now: () => 0,
     report: (message) => logs.push(message),
   });
 
   assert.equal((await recovery.recover()).state, 'healthy');
-  modelsAvailable = false;
+  proxyAlive = false;
   assert.equal((await recovery.recover()).state, 'recovered');
   assert.equal(starts, 1);
-  assert.match(logs.join('\n'), /^1970-01-01T00:00:00\.000Z model-gateway: proxy \/v1\/models unavailable; restart attempt 1/m);
-  assert.match(logs.join('\n'), /proxy recovered and \/v1\/models is ready/);
+  assert.match(logs.join('\n'), /^1970-01-01T00:00:00\.000Z model-gateway: proxy \/healthz unavailable; restart attempt 1/m);
+  assert.match(logs.join('\n'), /proxy recovered and \/healthz answers/);
 });
 
 test('supervisor confirms a failed probe before replacing an owned listener', async () => {

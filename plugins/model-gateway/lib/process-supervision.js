@@ -990,9 +990,16 @@ function spawnPosixSupervisor(command, cmdArgs, env, logPath) {
   }
 }
 
-async function proxyModelsAnswering(port = PROXY_PORT, fetch = fetchUrl) {
+// Whether the proxy process answers at all. Its /v1/models re-reads the live catalogs (LM Studio,
+// Ollama Cloud) inside the request and can wait seconds on a slow upstream, which says nothing
+// about the proxy itself; restarting it then drops every in-flight request of every provider.
+// /healthz answers without touching a provider. Every claude-code-proxy release answers it with
+// exactly {"ok":true}; a 200 alone could come from another service holding the port, which must
+// fail the probe so recovery reaches its foreign-owner check.
+async function proxyAnswering(port = PROXY_PORT, fetch = fetchUrl) {
   try {
-    return (await fetch(`http://127.0.0.1:${port}/v1/models`, { timeout: 2000, agent: false })).status === 200;
+    const response = await fetch(`http://127.0.0.1:${port}/healthz`, { timeout: 2000, agent: false });
+    return response.status === 200 && JSON.parse(response.body)?.ok === true;
   } catch { return false; }
 }
 
@@ -1027,7 +1034,7 @@ function spawnSupervisedProxy({ command = PROXY_BIN, port = PROXY_PORT, logs = L
 function createProxyRecovery({
   proxyBinary = PROXY_BIN,
   proxyPort = PROXY_PORT,
-  probe = () => proxyModelsAnswering(proxyPort),
+  probe = () => proxyAnswering(proxyPort),
   listening = portListening,
   probeChildren = createProbeChildRegistry(),
   owner = (port) => processOwningPortAsync(port, { probeChildren }),
@@ -1049,8 +1056,8 @@ function createProxyRecovery({
   recordLifecycle = () => {},
   initialBackoffMs = 1000,
   maximumBackoffMs = 30000,
-  // The proxy binds its port at once but answers /v1/models only after model discovery, so a second
-  // proxy started inside that window can only die on EADDRINUSE (#251).
+  // A proxy that is still starting holds its port before it answers, so a second proxy started
+  // inside that window can only die on EADDRINUSE (#251).
   startupGraceMs = 30000,
 } = {}) {
   let recovery = null;
@@ -1107,7 +1114,7 @@ function createProxyRecovery({
         pid: process.pid,
         outcome: `attempt-${restartAttempt}`,
       });
-      log(`proxy /v1/models unavailable; restart attempt ${restartAttempt}`);
+      log(`proxy /healthz unavailable; restart attempt ${restartAttempt}`);
       if (!binaryExists(proxyBinary)) {
         log(`proxy restart skipped because ${proxyBinary} is missing`);
         recordLifecycle('proxy-recovery-finished', { component: 'supervisor', pid: process.pid, outcome: 'binary-missing' });
@@ -1187,11 +1194,11 @@ function createProxyRecovery({
       }
       if (await probe()) {
         resetRecoveryState();
-        log('proxy recovered and /v1/models is ready');
+        log('proxy recovered and /healthz answers');
         recordLifecycle('proxy-recovery-finished', { component: 'supervisor', pid: process.pid, outcome: 'recovered' });
         return { ok: true, state: 'recovered' };
       }
-      log('proxy restart started; /v1/models is not ready yet');
+      log('proxy restart started; /healthz does not answer yet');
       recordLifecycle('proxy-recovery-finished', { component: 'supervisor', pid: process.pid, outcome: 'starting' });
       return { ok: false, state: 'starting', retryAt: nextRestartAt };
     })();
@@ -1211,6 +1218,6 @@ function createProxyRecovery({
 module.exports = {
   commandIncludesFile, commandResultAsync, commandResultSync, createProbeChildRegistry, createProxyRecovery, fetchUrl, foreignPortOwner, foreignPortOwnerReason, gatewayInstallRoot, gatewayInstallRootFromCommand, installBelongsToThisPlugin, isConfirmedOrphan, isDescendantOfAsync, isPluginCacheParent, killPid, killPidAsync, listeningPidsFromNetstat, pidFile, pidRecordFile, pluginCacheIdentity, portListening, postJson,
   probeTimeoutMs, probeWorkerIdentity, processInfoAsync, processInfoSync, processIsOwnedByThisInstall, processIsOwnedByThisInstallAsync, processOwningPort: processOwningPortSync, processOwningPortAsync, processTableAsync, processTableSync, resolvePortOwner, unknownPortOwnerReason,
-  proxyModelsAnswering, readPid, readPidRecord, recordedGatewayPid, recordedGatewayPids, reapGatewayOrphans, redirectRequest, removePid, restartWorkerWithDrain, shimHealthy, signalOrphanWorker, spawnDetached,
+  proxyAnswering, readPid, readPidRecord, recordedGatewayPid, recordedGatewayPids, reapGatewayOrphans, redirectRequest, removePid, restartWorkerWithDrain, shimHealthy, signalOrphanWorker, spawnDetached,
   spawnSupervisedProxy, stopAll, stopProcess, stopProcessAsync, stopRunningSupervisor, stopShimWithDrain, waitForPortRelease, waitForShimExit, writePidRecord, writePidRecordAsync,
 };

@@ -109,6 +109,7 @@ test('installed prompt gate leaves a foreign listener untouched and reports loca
 test('installed gates recover stale boot state once, preserve streaming, recover death and honor persistent stop', { timeout: 150000 }, async (testContext) => {
   const shimPort = await freePort();
   const proxy = http.createServer((request, response) => {
+    if (request.url === '/healthz') return response.end('{"ok":true}');
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({ data: [{ id: 'gpt-6-astra' }] }));

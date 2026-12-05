@@ -1684,10 +1684,16 @@ function getGrokReadiness({ readAuth = grokBackend.readGrokAuth } = {}) {
 // both when no key is set and when a gemini setting is invalid, and only the first prints the
 // settings it resolved, so the "API key configured: false" line tells a missing key from a setting
 // to correct.
-const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'antigravity', 'gemini']);
-const GEMINI_API_KEY_MISSING_RE = /^API key configured: false$/m;
+//
+// Ollama Cloud (the proxy's ollama provider) answers the same way, on stdout and without contacting
+// Ollama: exit 0 with a key, exit 2 with the "API key configured: false" line without one, and exit
+// 2 with only a message for an invalid setting or for a provider turned off. The proxy lists no
+// Ollama model in either of the last two states, so they are reached when this check runs in
+// another environment than the gateway's.
+const PROVIDERS_WITH_CONFIG_EXIT = new Set(['vertex', 'antigravity', 'gemini', 'ollama']);
+const API_KEY_MISSING_RE = /^API key configured: false$/m;
 // Providers whose credential is an API key the proxy reads, not a sign-in it stores.
-const PROVIDERS_WITH_API_KEY = new Set(['opencode', 'gemini']);
+const PROVIDERS_WITH_API_KEY = new Set(['opencode', 'gemini', 'ollama']);
 
 function vertexProjectIsSet(env, configDirectory) {
   const isSet = (value) => typeof value === 'string' && value.trim() !== '';
@@ -1708,7 +1714,7 @@ function proxyProviderAuthState(provider, { run = spawnSync, env = process.env, 
   if (result.status === 0) return 'ready';
   if (result.status === 1) return 'auth-missing';
   if (result.status !== 2 || !PROVIDERS_WITH_CONFIG_EXIT.has(provider)) return 'auth-unknown';
-  const keyMissing = provider === 'gemini' && typeof result.stdout === 'string' && GEMINI_API_KEY_MISSING_RE.test(result.stdout);
+  const keyMissing = PROVIDERS_WITH_API_KEY.has(provider) && typeof result.stdout === 'string' && API_KEY_MISSING_RE.test(result.stdout);
   return keyMissing ? 'auth-missing' : 'config-invalid';
 }
 
@@ -1804,10 +1810,11 @@ function proxyProviderReason(state, provider, label, env = process.env) {
   return own ? own(env) : PROXY_PROVIDER_READINESS_REASONS[state]?.(provider, label);
 }
 
-// Providers the proxy signs in to itself take `<provider> auth login`; these three do not.
+// Providers the proxy signs in to itself take `<provider> auth login`; these do not.
 const PROXY_PROVIDER_CREDENTIAL_FIXES = {
   opencode: () => `OpenCode Go needs an API key: set CCP_OPENCODE_API_KEY or OPENCODE_API_KEY where the gateway starts, or opencode.apiKey in ${path.join(proxyConfigDirectory(), 'config.json')}.`,
   gemini: () => `The Gemini API needs an API key: set CCP_GEMINI_API_KEY or GEMINI_API_KEY where the gateway starts (the proxy inherits the gateway's environment), or gemini.apiKey in ${path.join(proxyConfigDirectory(), 'config.json')}; GOOGLE_API_KEY is not read, and neither are CCP_GOOGLE_AI_API_KEY and googleAi.apiKey, the names of proxy builds before the provider was renamed gemini. The proxy reads the key when it starts, so restart the gateway afterwards: ${localServerRestartHint()}. \`"${PROXY_BIN}" gemini auth status\` shows which source is used; \`gemini auth login\` only prints these instructions.`,
+  ollama: () => `Ollama Cloud needs an API key: create one at https://ollama.com/settings/keys, then set CCP_OLLAMA_API_KEY or OLLAMA_API_KEY where the gateway starts (the proxy inherits the gateway's environment), or ollama.apiKey in ${path.join(proxyConfigDirectory(), 'config.json')}. The proxy reads the key when it starts, so restart the gateway afterwards: ${localServerRestartHint()}. \`"${PROXY_BIN}" ollama auth status\` shows which source is used; \`ollama auth login\` only prints these instructions.`,
   vertex: () => `claude-code-proxy got no Google access token for Vertex AI: Application Default Credentials are missing or expired, or Google could not be reached. Run \`gcloud auth application-default login\`, or set GOOGLE_APPLICATION_CREDENTIALS to a credentials file where the gateway starts; \`"${PROXY_BIN}" vertex auth status\` prints the reason.`,
 };
 
@@ -1816,6 +1823,7 @@ const PROXY_PROVIDER_CONFIG_FIXES = {
   vertex: (label) => `claude-code-proxy reports a missing or invalid ${label} setting, most often an unset Google Cloud project: set vertex.project in ${path.join(proxyConfigDirectory(), 'config.json')}, or CCP_VERTEX_PROJECT or GOOGLE_CLOUD_PROJECT where the gateway starts. Run \`"${PROXY_BIN}" vertex auth status\` to see which setting.`,
   antigravity: (label) => `claude-code-proxy reports a stored ${label} sign-in it cannot use (issued to another OAuth client than the one in use, or from an older proxy version) or an invalid ${label} setting. Run \`"${PROXY_BIN}" antigravity auth status\` to see which: sign in again with \`"${PROXY_BIN}" antigravity auth login\`, or correct CCP_ANTIGRAVITY_CLIENT_ID, CCP_ANTIGRAVITY_CLIENT_SECRET, CCP_ANTIGRAVITY_BASE_URL or CCP_ANTIGRAVITY_USER_AGENT where the gateway starts, or the antigravity section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
   gemini: (label) => `claude-code-proxy reports an invalid ${label} setting. Run \`"${PROXY_BIN}" gemini auth status\` to see which one, then correct the CCP_GEMINI_* variable where the gateway starts, or the gemini section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
+  ollama: (label) => `claude-code-proxy reports an invalid ${label} setting, or the provider turned off, where this check runs. Run \`"${PROXY_BIN}" ollama auth status\` to see which, then correct CCP_OLLAMA_BASE_URL or CCP_OLLAMA_ENABLED where the gateway starts, or the ollama section of ${path.join(proxyConfigDirectory(), 'config.json')}.`,
 };
 
 const PROXY_PROVIDER_READINESS_REASONS = {
@@ -1837,6 +1845,7 @@ function proxyProviderCredentialCheck(provider) {
   if (provider === LMSTUDIO_PROVIDER) return 'LM Studio server reachability';
   if (provider === 'antigravity') return 'a stored sign-in for the OAuth client in use';
   if (provider === 'gemini') return 'API key presence and Gemini API settings';
+  if (provider === 'ollama') return 'API key presence and Ollama Cloud settings';
   return provider === 'vertex' ? 'Google credentials and Vertex settings' : 'authentication';
 }
 

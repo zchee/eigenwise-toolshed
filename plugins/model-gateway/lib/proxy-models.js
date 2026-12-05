@@ -21,6 +21,7 @@ const PROVIDER_LABELS = Object.freeze({
   lmstudio: 'LM Studio',
   local: 'Local GGUF',
   muse: 'Muse',
+  ollama: 'Ollama Cloud',
   opencode: 'OpenCode',
   vertex: 'Vertex AI',
 });

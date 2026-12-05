@@ -17,7 +17,8 @@ const { gatewayTestEnvironment, startGateway } = require('./support.js');
 // The gemini rows are the dev branch's whole list for the Gemini API, and the antigravity rows
 // its whole fixed list for the Google AI Ultra plan; each carries its provider's prefix because the
 // bare Gemini ids belong to Vertex AI. The plan's provider was called google-ai until dev 38881d9,
-// and the Gemini API's from then until dev b56c62e.
+// and the Gemini API's from then until dev b56c62e. The ollama rows are Ollama Cloud's live list,
+// read from Ollama with an API key; a model name can carry a tag after a colon.
 const PROXY_LISTING = [
   ['claude-opus-5-5', 'codex'],
   ['haiku', 'codex'],
@@ -52,6 +53,8 @@ const PROXY_LISTING = [
   ['antigravity/gemini-4-neon', 'antigravity'],
   ['antigravity/gemini-pro-orchestrator-carbon', 'antigravity'],
   ['antigravity/gemini-pro-orchestrator-neon', 'antigravity'],
+  ['ollama/gemma4:31b', 'ollama'],
+  ['ollama/glm-5.3-flash', 'ollama'],
 ].map(([id, provider]) => ({ type: 'model', object: 'model', id, display_name: `${id} (${provider})` }));
 
 function listen(server) {
@@ -197,6 +200,10 @@ test('the shim advertises every proxy provider row and none of its Claude aliase
     { id: 'claude-antigravity/gemini-4-neon[1m]', display_name: 'antigravity/gemini-4-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
     { id: 'claude-antigravity/gemini-pro-orchestrator-carbon[1m]', display_name: 'antigravity/gemini-pro-orchestrator-carbon (Google AI Ultra plan)', type: 'model', max_input_tokens: 1000000 },
     { id: 'claude-antigravity/gemini-pro-orchestrator-neon[1m]', display_name: 'antigravity/gemini-pro-orchestrator-neon (Google AI Ultra plan)', type: 'model', max_input_tokens: 512000 },
+    // Ollama Cloud documents no window per model and the gateway measures none, so its rows are
+    // unmeasured 200k rows with no [1m] alias.
+    { id: 'claude-ollama/gemma4:31b', display_name: 'ollama/gemma4:31b (Ollama Cloud)', type: 'model', max_input_tokens: 200000 },
+    { id: 'claude-ollama/glm-5.3-flash', display_name: 'ollama/glm-5.3-flash (Ollama Cloud)', type: 'model', max_input_tokens: 200000 },
   ]);
   // The proxy lists vertex/gemini-4-argon beside the bare id; one model gets one picker row.
   assert.equal(listed.some((model) => model.id.startsWith('claude-vertex/gemini-')), false);
@@ -306,6 +313,7 @@ test('non-Codex rows reach the proxy under their backend id with credentials and
     'Fable on Vertex under the id the proxy lists, as an older settings file names it': { model: 'claude-vertex/anthropic/claude-fable-5-2[1m]', backend: 'vertex/anthropic/claude-fable-5-2' },
     'Vertex row without a documented window above 200k': { model: 'claude-vertex/mistralai/codestral-2', backend: 'vertex/mistralai/codestral-2' },
     'Vertex deployed endpoint': { model: 'claude-vertex/endpoint/my-llm', backend: 'vertex/endpoint/my-llm' },
+    'Ollama Cloud row keeps the tag after the colon': { model: 'claude-ollama/gemma4:31b', backend: 'ollama/gemma4:31b' },
   };
 
   for (const [name, { model, backend }] of Object.entries(tests)) {
@@ -437,6 +445,15 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     cloudCodePaBaseUrl: 'Invalid Gemini API setting CCP_GEMINI_BASE_URL: Cloud Code PA belongs to the antigravity provider; use antigravity.baseUrl or CCP_ANTIGRAVITY_BASE_URL for that provider\n',
     invalidSetting: 'Invalid Gemini API setting CCP_GEMINI_API_VERSION: must be v1 or v1beta\n',
   };
+  // What `claude-code-proxy ollama auth status` (0.1.50, dev 4bda783) printed on stdout with an
+  // empty environment and config directory. It contacts nobody; every failure exits 2, and only a
+  // missing key prints the settings it resolved.
+  const ollamaStatus = {
+    keyConfigured: 'API key configured: true\nSource: CCP_OLLAMA_API_KEY\nBase URL: https://ollama.com\n',
+    keyMissing: 'API key configured: false\nBase URL: https://ollama.com\nOllama Cloud API key is not configured. Set CCP_OLLAMA_API_KEY or OLLAMA_API_KEY, or ollama.apiKey in config.json to a key created at https://ollama.com/settings/keys\n',
+    invalidBaseUrl: 'Invalid Ollama Cloud setting CCP_OLLAMA_BASE_URL: must use https (plain http only for a loopback host)\n',
+    turnedOff: 'Ollama Cloud is turned off by CCP_OLLAMA_ENABLED or ollama.enabled in config.json; set CCP_OLLAMA_ENABLED=1 to turn it on\n',
+  };
   const tests = {
     'success: signed in': { provider: 'kimi', run: exitWith(0), expected: 'ready' },
     'error: signed out': { provider: 'cursor', run: exitWith(1), expected: 'auth-missing' },
@@ -466,6 +483,12 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     'error: Gemini API status timed out': { provider: 'gemini', run: exitWith(null), expected: 'auth-unknown' },
     // The line is the Gemini API's; the same text from another provider's status changes nothing.
     'error: Google AI Ultra plan exit 2 is never a missing API key': { provider: 'antigravity', run: exitWith(2, geminiApiStatus.keyMissing), expected: 'config-invalid' },
+    'success: Ollama Cloud key configured': { provider: 'ollama', run: exitWith(0, ollamaStatus.keyConfigured), expected: 'ready' },
+    // Like the Gemini API, Ollama Cloud's status has no exit 1.
+    'error: Ollama Cloud without a key': { provider: 'ollama', run: exitWith(2, ollamaStatus.keyMissing), expected: 'auth-missing' },
+    'error: Ollama Cloud with a base URL that would send the key in clear text': { provider: 'ollama', run: exitWith(2, ollamaStatus.invalidBaseUrl), expected: 'config-invalid' },
+    'error: Ollama Cloud turned off where the check runs': { provider: 'ollama', run: exitWith(2, ollamaStatus.turnedOff), expected: 'config-invalid' },
+    'error: Ollama Cloud status timed out': { provider: 'ollama', run: exitWith(null), expected: 'auth-unknown' },
     'success: OpenCode key in the proxy env var': { provider: 'opencode', env: { CCP_OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'success: OpenCode key in the OpenCode env var': { provider: 'opencode', env: { OPENCODE_API_KEY: 'k' }, expected: 'ready' },
     'error: OpenCode without a key': { provider: 'opencode', env: {}, expected: 'auth-missing' },
@@ -483,6 +506,8 @@ test('proxy provider auth state follows the proxy CLI exit code, and OpenCode fo
     ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'],
     ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'], ['gemini', 'auth', 'status'],
     ['antigravity', 'auth', 'status'],
+    ['ollama', 'auth', 'status'], ['ollama', 'auth', 'status'], ['ollama', 'auth', 'status'],
+    ['ollama', 'auth', 'status'], ['ollama', 'auth', 'status'],
   ]);
 
   fs.writeFileSync(path.join(configDirectory, 'config.json'), JSON.stringify({ opencode: { apiKey: 'from-config' }, vertex: { project: 'from-config' } }));
@@ -636,6 +661,42 @@ test('Gemini API readiness asks for an API key, never for a sign-in command', ()
   }
 });
 
+test('Ollama Cloud readiness asks for an API key and names its settings, never a sign-in command', () => {
+  const { describeProxyProviderAuth, getProxyProviderReadiness } = require('../lib/commands.js');
+  const healthy = { proxyBinary: true, proxyModels: true, shimRunning: true, servingVersionMatches: true };
+  const tests = {
+    'success: a key is configured': {
+      auth: 'ready',
+      message: /^Ollama Cloud readiness confirms local binary, \/v1\/models, API key presence and Ollama Cloud settings, shim, and serving-version checks\./,
+      doctor: /^API key present$/,
+    },
+    'error: no key': {
+      auth: 'auth-missing',
+      message: /^Ollama Cloud needs an API key: create one at https:\/\/ollama\.com\/settings\/keys, then set CCP_OLLAMA_API_KEY or OLLAMA_API_KEY where the gateway starts \(the proxy inherits the gateway's environment\), or ollama\.apiKey in .*config\.json\. The proxy reads the key when it starts, so restart the gateway afterwards: `node ".*" stop`, then `node ".*" start`\. `".*" ollama auth status` shows which source is used; `ollama auth login` only prints these instructions\.$/,
+      doctor: /^MISSING \(Ollama Cloud needs an API key/,
+    },
+    'error: an invalid setting or the provider turned off': {
+      auth: 'config-invalid',
+      message: /^claude-code-proxy reports an invalid Ollama Cloud setting, or the provider turned off, where this check runs\. Run `".*" ollama auth status` to see which, then correct CCP_OLLAMA_BASE_URL or CCP_OLLAMA_ENABLED where the gateway starts, or the ollama section of .*config\.json\.$/,
+      doctor: /^NOT CONFIGURED \(claude-code-proxy reports an invalid Ollama Cloud setting/,
+    },
+    'error: status did not answer': {
+      auth: 'auth-unknown',
+      message: /^claude-code-proxy could not report Ollama Cloud sign-in status\.$/,
+      doctor: /^status unavailable$/,
+    },
+  };
+  for (const [name, { auth, message, doctor }] of Object.entries(tests)) {
+    const readiness = getProxyProviderReadiness('ollama', { checks: healthy }, { authState: () => auth });
+    assert.equal(readiness.state, auth, name);
+    assert.equal(readiness.ready, auth === 'ready', name);
+    assert.match(readiness.message, message, name);
+    // `ollama auth login` exits 2 with setup text, so it is never offered as the fix.
+    assert.doesNotMatch(readiness.message, /Run `"[^`]*" ollama auth login`|has no Ollama Cloud sign-in/, name);
+    assert.match(describeProxyProviderAuth('ollama', auth), doctor, name);
+  }
+});
+
 test('the Sidequest catalog lists every proxy provider under its own slug and readiness', (t) => {
   const { buildCatalog } = require('../lib/commands.js');
   const proxyModels = require('../lib/proxy-models.js');
@@ -666,6 +727,7 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     'claude-gemini/gemini-4-carbon[1m]',
     'claude-antigravity/gemini-4-carbon[1m]',
     'claude-antigravity/gemini-pro-orchestrator-neon[1m]',
+    'claude-ollama/gemma4:31b',
     'claude-opus-5-5',
   ], codexReadiness);
 
@@ -696,8 +758,10 @@ test('the Sidequest catalog lists every proxy provider under its own slug and re
     { slug: 'antigravity-gemini-4-carbon', id: 'claude-antigravity/gemini-4-carbon[1m]', label: 'antigravity/gemini-4-carbon (Google AI Ultra plan)', provider: 'antigravity' },
     // The orchestrator ids pass the 32-character limit, so the hash tells the Carbon and Neon ones apart.
     { slug: 'antigravity-gemini-pro-or-d6f7c9', id: 'claude-antigravity/gemini-pro-orchestrator-neon[1m]', label: 'antigravity/gemini-pro-orchestrator-neon (Google AI Ultra plan)', provider: 'antigravity' },
+    // The id's own ollama/ namespace is the provider, and the tag's colon becomes a dash.
+    { slug: 'ollama-gemma4-31b', id: 'claude-ollama/gemma4:31b', label: 'ollama/gemma4:31b (Ollama Cloud)', provider: 'ollama' },
   ]);
-  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'gemini', 'antigravity']) {
+  for (const provider of ['kimi', 'opencode', 'cursor', 'muse', 'vertex', 'gemini', 'antigravity', 'ollama']) {
     assert.equal(catalog.providers[provider].state, 'binary-missing', provider);
     assert.equal(catalog.providers[provider].ready, false, provider);
   }

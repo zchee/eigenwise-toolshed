@@ -157,7 +157,7 @@ test('unauthenticated discovery never calls upstream and rejected credentials ke
 test('OAuth picker discovery cache includes cached native models without live discovery', async (testRunner) => {
   const proxy = await upstream(testRunner, (request, response) => response.end(request.url === '/healthz' ? '{"ok":true}' : JSON.stringify({ data: [{ id: 'gpt-6.1-sol' }] })));
   const environment = gatewayTestEnvironment(testRunner, { CODEX_GATEWAY_PROXY_PORT: new URL(proxy).port });
-  saveCatalog(environment.HOME, [fable('claude-fable-5-2')]);
+  saveCatalog(environment.HOME, [fable('claude-fable-5-2'), { id: 'claude-mythos-5-2', display_name: 'Mythos fixture', lifecycle: 'active' }]);
   const settingsFile = path.join(environment.HOME, '.claude', 'settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify({ env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${environment.CODEX_GATEWAY_PORT}` } }));
   const cacheDirectory = path.join(environment.CLAUDE_CONFIG_DIR, 'cache');
@@ -177,6 +177,7 @@ test('OAuth picker discovery cache includes cached native models without live di
   await written;
   const discovery = JSON.parse(fs.readFileSync(cacheFile));
   assert.deepEqual(discovery.models[0], { id: 'claude-fable-5-2', display_name: 'Fable fixture' });
+  assert.deepEqual(discovery.models[1], { id: 'claude-mythos-5-2', display_name: 'Mythos fixture' });
   assert.ok(discovery.models.some((row) => row.id.startsWith('claude-gpt-')));
 });
 

@@ -743,11 +743,11 @@ test('the shim keeps Claude ids on the Anthropic path and claims both id forms f
   assert.ok(models.includes('claude-grok-4.5[1m]'), `advertised: ${models.join(', ')}`);
   assert.ok(models.every((id) => id.startsWith('claude-')), 'discovery drops ids that do not start with claude');
 
-  for (const model of ['claude-gpt-5.6-terra', 'claude-codex-gpt-5.6-terra', 'claude-opus-5[1m]', 'claude-sonnet-4-5', 'claude-haiku-4-5']) {
+  for (const model of ['claude-gpt-5.6-terra', 'claude-codex-gpt-5.6-terra', 'claude-opus-5[1m]', 'claude-mythos-5-2', 'claude-sonnet-4-5', 'claude-haiku-4-5']) {
     const response = await request(shimPort, '/v1/messages', JSON.stringify({ model, max_tokens: 1, messages: [] }));
     assert.equal(response.status, 200, `${model} returned ${response.status}`);
   }
 
   assert.deepEqual(toCodex, ['gpt-5.6-terra', 'gpt-5.6-terra']);
-  assert.deepEqual(toAnthropic, ['claude-opus-5[1m]', 'claude-sonnet-4-5', 'claude-haiku-4-5']);
+  assert.deepEqual(toAnthropic, ['claude-opus-5[1m]', 'claude-mythos-5-2', 'claude-sonnet-4-5', 'claude-haiku-4-5']);
 });

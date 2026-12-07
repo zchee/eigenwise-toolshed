@@ -112,6 +112,8 @@ test('native Grok, Codex, and Anthropic ids keep their transports when the proxy
     'measured Codex row': { id: 'claude-gpt-6-astra[1m]', backend: 'codex', transport: 'proxy' },
     'unmeasured Codex fast row': { id: 'claude-gpt-6-sol-fast[1m]', backend: 'codex', transport: 'proxy' },
     'Claude model the proxy aliases': { id: 'claude-opus-5-5[1m]', backend: 'anthropic', transport: 'anthropic' },
+    'Claude Mythos 5.2 from the native catalog': { id: 'claude-mythos-5-2', backend: 'anthropic', transport: 'anthropic' },
+    'Claude Mythos 5.1 with [1m]': { id: 'claude-mythos-5-1[1m]', backend: 'anthropic', transport: 'anthropic' },
     'policy table default key is not a model': { id: 'claude-default', backend: 'anthropic', transport: 'anthropic' },
   };
   for (const [name, { id, backend, transport }] of Object.entries(tests)) {
@@ -132,6 +134,7 @@ test('proxyRouteFromId claims only ids the proxy serves', (t) => {
     'success: dispatch model': { id: 'claude-codex-auto', expected: { provider: 'codex', base: 'auto' } },
     'error: native Grok row': { id: 'claude-grok-4.7[1m]', expected: null },
     'error: Claude model': { id: 'claude-opus-5-5', expected: null },
+    'error: Claude Mythos model': { id: 'claude-mythos-5-2', expected: null },
     'error: bare proxy id without the gateway prefix': { id: 'kimi-k3', expected: null },
     'error: id the proxy never listed': { id: 'claude-glm-99', expected: null },
     'error: legacy prefix on a non-Codex id': { id: 'claude-codex-kimi-k3', expected: null },
@@ -143,6 +146,7 @@ test('proxyRouteFromId claims only ids the proxy serves', (t) => {
   assert.equal(pins.codexBaseFromId('claude-gpt-6-sol[1m]'), 'gpt-6-sol');
   assert.equal(pins.isGatewayModelId('claude-glm-5.3'), true);
   assert.equal(pins.isGatewayModelId('claude-opus-5-5'), false);
+  assert.equal(pins.isGatewayModelId('claude-mythos-5-2'), false);
 });
 
 test('without a listing only Codex ids route to the proxy', (t) => {

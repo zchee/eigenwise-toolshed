@@ -149,6 +149,22 @@ test('proxyRouteFromId claims only ids the proxy serves', (t) => {
   assert.equal(pins.isGatewayModelId('claude-mythos-5-2'), false);
 });
 
+test('a Codex model OpenAI names without a version number is a Codex route like any other', (t) => {
+  // claude-code-proxy lists Daybreak Blue from the Codex CLI's model cache and adds the -fast name
+  // it gives every Codex model. Nothing but the gpt- prefix marks either id as Codex.
+  const ids = ['gpt-daybreak-blue-latest', 'gpt-daybreak-blue-latest-fast'];
+  const routes = proxyModels.parseProxyModelListing(ids.map((id) => ({ type: 'model', object: 'model', id, display_name: `${id} (codex)` })));
+  assert.deepEqual(routes, ids.map((id) => ({ id, provider: 'codex' })));
+  for (const [name, listed] of Object.entries({ 'success: listed by the proxy': routes, 'success: no listing': [] })) {
+    withRoutes(t, listed);
+    for (const id of ids) {
+      assert.deepEqual(pins.proxyRouteFromId(`claude-${id}[1m]`), { provider: 'codex', base: id }, `${name}: ${id} keeps its suffix for the proxy`);
+      assert.equal(pins.isGatewayModelId(`claude-${id}[1m]`), true, `${name}: ${id}`);
+      assert.equal(runtime.gatewayClientModelId(id), `claude-${id}[1m]`, `${name}: ${id}`);
+    }
+  }
+});
+
 test('without a listing only Codex ids route to the proxy', (t) => {
   withRoutes(t, []);
   assert.deepEqual(pins.proxyRouteFromId('claude-gpt-5.4'), { provider: 'codex', base: 'gpt-5.4' });

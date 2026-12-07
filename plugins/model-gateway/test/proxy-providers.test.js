@@ -698,6 +698,32 @@ test('Ollama Cloud readiness asks for an API key and names its settings, never a
   }
 });
 
+test('the Sidequest catalog labels a Codex model that has no version number', () => {
+  const { buildCatalog } = require('../lib/commands.js');
+  // A missing binary answers Codex readiness before any `auth status` process runs.
+  const codexReadiness = {
+    ready: false,
+    state: 'binary-missing',
+    message: 'Codex dispatch refused: claude-code-proxy is missing.',
+    checks: { proxyBinary: false, proxyModels: false, shimRunning: false, servingVersionMatches: false },
+  };
+  const catalog = buildCatalog([
+    'claude-gpt-daybreak-blue-latest[1m]',
+    'claude-gpt-daybreak-blue-latest-fast[1m]',
+    'claude-gpt-5.3-codex-spark-fast[1m]',
+    'claude-gpt-6.2-astra-ultrafast[1m]',
+  ], codexReadiness);
+  assert.deepEqual(catalog.models.map(({ slug, id, label, provider }) => ({ slug, id, label, provider })), [
+    { slug: 'codex-gpt-daybreak-blue-latest', id: 'claude-gpt-daybreak-blue-latest[1m]', label: 'GPT Daybreak Blue Latest', provider: 'codex' },
+    // codex-gpt-daybreak-blue-latest-fast is 35 characters, past the 32-character limit, so the
+    // slug keeps its first 25 and ends in a hash. The board's route table pins slugs, so this exact
+    // value must not change.
+    { slug: 'codex-gpt-daybreak-blue-l-750cd5', id: 'claude-gpt-daybreak-blue-latest-fast[1m]', label: 'GPT Daybreak Blue Latest Fast', provider: 'codex' },
+    { slug: 'codex-gpt-5-3-codex-spark-fast', id: 'claude-gpt-5.3-codex-spark-fast[1m]', label: 'GPT-5.3 Codex Spark Fast', provider: 'codex' },
+    { slug: 'codex-gpt-6-2-astra-ultrafast', id: 'claude-gpt-6.2-astra-ultrafast[1m]', label: 'GPT-6.2 Astra Ultrafast', provider: 'codex' },
+  ]);
+});
+
 test('the Sidequest catalog lists every proxy provider under its own slug and readiness', (t) => {
   const { buildCatalog } = require('../lib/commands.js');
   const proxyModels = require('../lib/proxy-models.js');

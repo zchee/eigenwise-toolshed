@@ -1607,16 +1607,18 @@ function slugFor(provider, base, used) {
   return unique;
 }
 
-// "gpt-5.6-sol" -> "GPT-5.6 Sol", "gpt-5.3-codex-spark" -> "GPT-5.3 Codex Spark"
+function titleCaseWords(dashed) {
+  return dashed.split('-').filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
+}
+
+// "gpt-5.6-sol" -> "GPT-5.6 Sol", "gpt-5.3-codex-spark" -> "GPT-5.3 Codex Spark". An id OpenAI
+// names without a version reads the same way: "gpt-daybreak-blue-latest" -> "GPT Daybreak Blue Latest".
 function labelFor(base) {
   const rest = base.replace(/^gpt-/, '');
   const m = rest.match(/^(\d+(?:\.\d+)?)(?:-(.+))?$/);
-  if (!m) return 'GPT-' + rest.replace(/-/g, ' ');
+  if (!m) return `GPT ${titleCaseWords(rest)}`.trimEnd();
   const [, ver, suffix] = m;
-  const suffixLabel = suffix
-    ? ' ' + suffix.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
-    : '';
-  return `GPT-${ver}${suffixLabel}`;
+  return suffix ? `GPT-${ver} ${titleCaseWords(suffix)}`.trimEnd() : `GPT-${ver}`;
 }
 
 function modelCatalogDetails(id) {

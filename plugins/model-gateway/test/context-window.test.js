@@ -212,7 +212,7 @@ test('Codex discovery advertises client 1M aliases and forwards backend base ids
 
 test('window policy marks measured rows and advertises unmeasured Codex defaults', () => {
   const { gatewayModel } = require(WORKER);
-  const { MODEL_WINDOW_POLICY, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
+  const { MODEL_WINDOW_POLICY, codexContextWindowModelId, contextWindowCap, gatewayClientModelId, resolveGatewayModelPolicy } = require(RUNTIME);
 
   for (const policy of Object.values(MODEL_WINDOW_POLICY)) {
     if (policy.backendId === 'default') continue;
@@ -270,6 +270,21 @@ test('window policy marks measured rows and advertises unmeasured Codex defaults
     assert.equal(policy.backendId, id, `${id}: the proxy needs the suffix to pick the tier`);
     assert.equal(policy.pickerAlias, `claude-${id}[1m]`, id);
     assert.equal(policy.transport, 'proxy', id);
+  }
+  // claude-code-proxy lists Daybreak Blue from the Codex CLI's model cache, with the -fast name it
+  // gives every Codex model. The id has no version number, so only its gpt- prefix makes it a
+  // Codex row; its window is unmeasured, and the tier name shares the base name's sentry state.
+  for (const id of ['gpt-daybreak-blue-latest', 'gpt-daybreak-blue-latest-fast']) {
+    const policy = resolveGatewayModelPolicy(`claude-${id}[1m]`);
+    assert.equal(policy.backend, 'codex', id);
+    assert.equal(policy.measurement, MODEL_WINDOW_POLICY.default.measurement, id);
+    assert.equal(policy.backendWindow, MODEL_WINDOW_POLICY.default.backendWindow, id);
+    assert.equal(policy.backendId, id, `${id}: the proxy needs the suffix to pick the tier`);
+    assert.equal(policy.pickerAlias, `claude-${id}[1m]`, id);
+    assert.equal(policy.transport, 'proxy', id);
+    assert.equal(policy.sentry, 'synthetic-413', id);
+    assert.equal(gatewayClientModelId(id), `claude-${id}[1m]`, id);
+    assert.equal(codexContextWindowModelId(`claude-${id}[1m]`), 'gpt-daybreak-blue-latest', `${id}: one conversation can move between the two names`);
   }
   const museIds = ['muse-spark-1.3', 'muse-spark-1.2', 'muse-wonder-1.0', 'muse-wonder-full-1.0', 'muse-ember-1.0'];
   const museRow = MODEL_WINDOW_POLICY['muse-spark-1.3'];

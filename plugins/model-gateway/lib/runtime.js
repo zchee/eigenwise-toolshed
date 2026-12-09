@@ -86,6 +86,10 @@ const VERTEX_WINDOW_EVIDENCE = Object.freeze([
   ['models.dev google-vertex 2026-11-25', [
     [1048576, vertexGeminiSpellings(['gemini-4-hydrogen', 'gemini-4-neon'])],
   ]],
+  // models.dev's google-vertex catalog has no entry for this allowlisted model.
+  ['Google Cloud model page for gemini-3.8-flash-cyber 2026-12-09', [
+    [1048576, vertexGeminiSpellings(['gemini-3.8-flash-cyber'])],
+  ]],
   ['claude-code-proxy dev c31326c 2026-11-12 docs/providers/vertex.md, quoting Google\'s input limit', [
     [922000, ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].map((id) => `vertex/openai/${id}`)],
     [1048576, ['muse-spark-1.3', 'muse-wonder-1.0', 'muse-ember-1.0'].map((id) => `vertex/meta/${id}`)],
@@ -448,7 +452,7 @@ const CODEX_SERVICE_TIER_SUFFIX = /-(?:ultra)?fast$/;
 // proxy treats `-fast` as part of the id, so this is a fixed set rather than a suffix rule.
 const VERTEX_PRIORITY_TIER_SUFFIX = '-fast';
 const VERTEX_PRIORITY_TIER_BASE_IDS = new Set(vertexGeminiSpellings([
-  'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
+  'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash-cyber',
 ]));
 
 // Only a Codex id or one of the Vertex names above carries a tier: another provider's id ending

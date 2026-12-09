@@ -320,6 +320,8 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
     'Gemini under its vertex/ id': { backendId: 'vertex/gemini-3.5-flash-lite', backendWindow: 1048576, advertised: 1000000 },
     'Gemini registered after the first catalog date': { backendId: 'gemini-4-hydrogen', backendWindow: 1048576, advertised: 1000000, measuredOn: '2026-11-25' },
     'the same, under its vertex/ id': { backendId: 'vertex/gemini-4-neon', backendWindow: 1048576, advertised: 1000000, measuredOn: '2026-11-25' },
+    'Gemini whose window only Google\'s model page documents': { backendId: 'gemini-3.8-flash-cyber', backendWindow: 1048576, advertised: 1000000, measuredOn: '2026-12-09' },
+    'the same, under its vertex/ id too': { backendId: 'vertex/gemini-3.8-flash-cyber', backendWindow: 1048576, advertised: 1000000, measuredOn: '2026-12-09' },
     // Claude Code takes any id containing claude-fable- for its own Fable, so this row's picker id
     // spells the model fable-; the proxy still gets the id it listed.
     'Claude on Vertex': { backendId: 'vertex/anthropic/claude-fable-5-2', pickerId: 'vertex/anthropic/fable-5-2', backendWindow: 1000000, advertised: 1000000 },
@@ -346,11 +348,11 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
     assert.equal(effectiveSentryPolicy(policy).compactTrigger, backendWindow - 40000, `${name}: the sentry keeps one turn of headroom`);
   }
 
-  // From dev fa28f45 the proxy also lists a -fast name for the four Gemini 4 models, bare and under
-  // vertex/, which asks Vertex AI for Priority PayGo on the same model. Such a name has no row of
-  // its own: it shares its model's row and sentry state, and keeps its own picker id, which is the
-  // id the proxy gets.
-  for (const baseId of ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon'].flatMap((id) => [id, `vertex/${id}`])) {
+  // From dev fa28f45 the proxy also lists a -fast name for the four Gemini 4 models, and later for
+  // Gemini 3.8 Flash Cyber, bare and under vertex/, which asks Vertex AI for Priority PayGo on the
+  // same model. Such a name has no row of its own: it shares its model's row and sentry state, and
+  // keeps its own picker id, which is the id the proxy gets.
+  for (const baseId of ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash-cyber'].flatMap((id) => [id, `vertex/${id}`])) {
     const fastId = `${baseId}-fast`;
     const base = MODEL_WINDOW_POLICY[baseId];
     const policy = resolveGatewayModelPolicy(`claude-${fastId}[1m]`);
@@ -379,17 +381,18 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
   }
 
   // Every name claude-code-proxy's vertex provider lists at dev ef6b0bc with no deployed endpoint
-  // configured, copied from its /v1/models. A row whose id is not one of these could never match
-  // a listed model, and a registered model missing below would silently stay a 200k row.
+  // configured, copied from its /v1/models, plus gemini-3.8-flash-cyber, registered after it. A row
+  // whose id is not one of these could never match a listed model, and a registered model missing
+  // below would silently stay a 200k row.
   const registered = [
     'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.7-flash',
-    'gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'vertex/anthropic/claude-fable-5', 'vertex/anthropic/claude-fable-5-1',
+    'gemini-3.8-flash', 'gemini-3.8-flash-cyber', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon', 'vertex/anthropic/claude-fable-5', 'vertex/anthropic/claude-fable-5-1',
     'vertex/anthropic/claude-fable-5-2', 'vertex/anthropic/claude-haiku-4-5@20251001', 'vertex/anthropic/claude-haiku-5-5',
     'vertex/anthropic/claude-opus-4-5@20251101', 'vertex/anthropic/claude-opus-4-6', 'vertex/anthropic/claude-opus-4-7',
     'vertex/anthropic/claude-opus-4-8', 'vertex/anthropic/claude-opus-5', 'vertex/anthropic/claude-opus-5-5', 'vertex/anthropic/claude-sonnet-4-6',
     'vertex/anthropic/claude-sonnet-5', 'vertex/anthropic/claude-sonnet-5-5', 'vertex/deepseek-ai/deepseek-v4.1-flash-maas',
     'vertex/gemini-3-flash-preview', 'vertex/gemini-3.1-flash-lite', 'vertex/gemini-3.1-pro-preview', 'vertex/gemini-3.5-flash',
-    'vertex/gemini-3.5-flash-lite', 'vertex/gemini-3.7-flash', 'vertex/gemini-3.8-flash', 'vertex/gemini-4-argon', 'vertex/gemini-4-carbon',
+    'vertex/gemini-3.5-flash-lite', 'vertex/gemini-3.7-flash', 'vertex/gemini-3.8-flash', 'vertex/gemini-3.8-flash-cyber', 'vertex/gemini-4-argon', 'vertex/gemini-4-carbon',
     'vertex/gemini-4-hydrogen', 'vertex/gemini-4-neon',
     'vertex/google/gemma-4-26b-a4b-it-maas', 'vertex/meta/llama-4-maverick-17b-128e-instruct-maas', 'vertex/meta/llama-4-scout-17b-16e-instruct-maas',
     'vertex/meta/muse-ember-1.0', 'vertex/meta/muse-spark-1.3', 'vertex/meta/muse-wonder-1.0', 'vertex/mistralai/codestral-2',
@@ -399,7 +402,7 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
   ];
   const gemini = [
     'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-3.1-pro-preview', 'gemini-3.5-flash', 'gemini-3.5-flash-lite',
-    'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
+    'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-cyber', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-4-neon',
   ];
   const documentedWindows = {
     1048576: [...gemini, ...gemini.map((id) => `vertex/${id}`), 'vertex/meta/muse-ember-1.0', 'vertex/meta/muse-spark-1.3', 'vertex/meta/muse-wonder-1.0'],
@@ -424,11 +427,11 @@ test('Vertex AI policy rows carry each documented window above 200k and leave th
     vertexRows.map((policy) => [policy.backendId, policy.backendWindow]).sort(([left], [right]) => (left < right ? -1 : 1)),
     expectedRows,
   );
-  assert.equal(vertexRows.length, 49);
+  assert.equal(vertexRows.length, 51);
   assert.deepEqual(expectedRows.map(([id]) => id).filter((id) => !registered.includes(id)), [], 'every row is a name the proxy registers');
   // The proxy lists every registered Gemini model twice; both spellings are one model with one window.
   const bareGeminiIds = vertexRows.map((policy) => policy.backendId).filter((id) => !id.includes('/'));
-  assert.equal(bareGeminiIds.length, 11);
+  assert.equal(bareGeminiIds.length, 12);
   for (const id of bareGeminiIds) {
     const { backendId, pickerAlias, ...shared } = MODEL_WINDOW_POLICY[id];
     const { backendId: prefixedId, pickerAlias: prefixedAlias, ...prefixed } = MODEL_WINDOW_POLICY[`vertex/${id}`];
